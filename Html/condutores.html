@@ -1852,7 +1852,70 @@ function tempoRelativo(data) {
     return wb;
   }
 
-  function reportPanel(root,wb,read,norm){
+  function currentAlerts(original,people,norm){
+    const result=[], groups=new Map();
+    for(const p of people){
+      if(!p.matricula)continue;
+      const key=norm(p.filial)+'|'+normalizeMatricula(p.matricula);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(p);
+    }
+    for(const group of groups.values()){
+      if(group.length<2)continue;
+      for(const p of group)result.push({'Filial de referência':p.filial,'Nome na planilha':p.motorista,
+        'Matrícula na planilha':p.matricula,'Classificação':'Revisar cadastro','Campos divergentes':'Matrícula repetida — Planilha'});
+    }
+    for(const old of original){
+      const reason=old['Campos divergentes']||'';
+      if(reason.includes('Matrícula repetida')){
+        if(reason.includes('PDF'))result.push(old);
+        continue;
+      }
+      const branch=old['Filial de referência']||old['Filial na planilha'];
+      const local=people.filter(p=>norm(p.filial)===norm(branch));
+      const names=[old['Nome na planilha'],old['Nome no PDF']].map(norm).filter(Boolean);
+      const mats=[old['Matrícula na planilha'],old['Matrícula no PDF']].map(normalizeMatricula).filter(Boolean);
+      const byName=local.filter(p=>names.includes(norm(p.motorista)));
+      const byMat=local.filter(p=>mats.includes(normalizeMatricula(p.matricula)));
+      const exact=byName.filter(p=>byMat.includes(p));
+      const candidates=exact.length?exact:byName.length?byName:byMat;
+      if(candidates.length!==1){
+        if(!candidates.length&&reason.includes('Cadastro duplicado')&&people.some(p=>
+          norm(p.filial)===norm(old['Filial no PDF']) && names.includes(norm(p.motorista)) &&
+          mats.includes(normalizeMatricula(p.matricula))))continue;
+        result.push({...old,'Classificação':'Revisar cadastro','Campos divergentes':candidates.length?'Mais de um cadastro encontrado':'Cadastro não localizado no Controle'});
+        continue;
+      }
+      const p=candidates[0],fields=[];
+      const full=norm(p.motorista),pdf=norm(old['Nome no PDF']);
+      if(pdf && full!==pdf && !(String(old['Nome no PDF']).trim().length>=23 && full.startsWith(pdf)))fields.push('Nome');
+      if(old['Matrícula no PDF'] && normalizeMatricula(p.matricula)!==normalizeMatricula(old['Matrícula no PDF']))fields.push('Matrícula');
+      if(old['Admissão no PDF'] && fmtDate(p.admissao)!==fmtDate(parseComplementarDate(old['Admissão no PDF'])))fields.push('Admissão');
+      if(reason.includes('Cadastro duplicado')&&people.some(q=>q!==p&&norm(q.motorista)===full&&
+        normalizeMatricula(q.matricula)===normalizeMatricula(p.matricula)&&fmtDate(q.admissao)===fmtDate(p.admissao)))fields.push('Cadastro duplicado');
+      if(old['Filial no PDF'] && norm(branch)!==norm(old['Filial no PDF']))fields.push('Filial');
+      const classification=fields.length?'Revisar cadastro':'Erro de formatação';
+      if(p.matDate)fields.push('Matrícula como data');
+      if(fields.length)result.push({...old,'Nome na planilha':p.motorista,'Matrícula na planilha':p.matricula,
+        'Admissão na planilha':p.admissao?fmtDate(p.admissao):'','Célula e data original':p.matDate,
+        'Classificação':classification,'Campos divergentes':fields.join(', ')});
+    }
+    return result;
+  }
+
+  function controlMat(cell){
+    const value=String(cellText(cell)??'').trim();
+    const match=value.match(/^(\d{1,2})\/(\d{1,2})\/(1900|19[0-4]\d)$/);
+    if(match){
+      const serial=(Date.UTC(+match[3],+match[2]-1,+match[1])-Date.UTC(1899,11,30))/86400000;
+      return {matricula:String(serial).padStart(6,'0'),matDate:value};
+    }
+    const mat=String(cell?.v??value).trim().replace(/[.,]0+$/,'');
+    return {matricula:/^\d+$/.test(mat)?mat.padStart(6,'0'):mat,matDate:''};
+  }
+
+
+  function reportPanel(root,wb,read,norm,people,state){
     const sections=[
       ['DIVERGÊNCIAS','Divergências'],['ADMITIDOS','Admitidos'],['DEMITIDOS','Demitidos'],
       ['AFASTADOS','Afastados'],['FERIAS','Férias'],['AVISO_PREVIO','Aviso prévio'],
@@ -1868,7 +1931,13 @@ function tempoRelativo(data) {
       if(text!=null)n.textContent=text;
       parent.append(n);return n;
     };
-    el(panel,'strong','Relatório de ativos · Google Sheets');
+    const bar=el(panel,'div');
+    bar.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:6px';
+    el(bar,'strong','Controle consultado às '+new Date().toLocaleTimeString('pt-BR'));
+    const refresh=el(bar,'button','↻ Atualizar','action-roster-back');
+    refresh.type='button';
+    refresh.onclick=()=>beginActiveConference({branch:sel.value,tab:data[active].key});
+    panel.dataset.checked=String(Date.now());
     const branch=r=>r['Filial de referência']||r['Filial na planilha']||r.FILIAL||r['Filial no PDF'];
     const branches=new Set(data.flatMap(t=>t.rows.map(branch)).filter(Boolean));
     const grid=wb.Sheets['RESUMO GERAL']?XLSX.utils.sheet_to_json(wb.Sheets['RESUMO GERAL'],{header:1,raw:false,defval:''}):[];
@@ -1880,13 +1949,13 @@ function tempoRelativo(data) {
     const stats=el(panel,'div','','ar-stats');
     const repeated=el(panel,'div','','ar-stats');
     const tabs=el(panel,'div','','ar-tabs');
-    const search=el(panel,'input');search.type='search';search.placeholder='Nome, matrícula ou motivo';search.setAttribute('aria-label',search.placeholder);
     const count=el(panel,'strong');count.setAttribute('aria-live','polite');
     const list=el(panel,'div','','ar-list');
-    let active=0;
+    if(branches.has(state.branch))sel.value=state.branch;
+    let active=Math.max(0,data.findIndex(t=>t.key===state.tab));
     function draw(){
       const total=totals.find(r=>r[0]===(sel.value||'TOTAL'));
-      stats.textContent=total?total[1]+' na planilha  ·  '+total[2]+' nos PDFs':'';
+      stats.textContent=total?people.filter(p=>!sel.value||norm(p.filial)===norm(sel.value)).length+' no Controle  ·  '+total[2]+' nos PDFs':'';
       const filter=r=>!sel.value||branch(r)===sel.value;
       const alerts=data.find(t=>t.key==='DIVERGÊNCIAS');
       if(alerts){
@@ -1898,7 +1967,7 @@ function tempoRelativo(data) {
         t.button.setAttribute('aria-pressed',String(i===active));
       });
       const curr=data[active];
-      const rows=curr.rows.filter(r=>filter(r)&&norm(Object.values(r).join(' ')).includes(norm(search.value)));
+      const rows=curr.rows.filter(filter);
       count.textContent=curr.label+' ('+rows.length+')';
       list.replaceChildren();
       if(!rows.length)el(list,'p','Nenhum registro para esta seleção.');
@@ -1915,7 +1984,7 @@ function tempoRelativo(data) {
             const pair=el(card,'div',null,'ar-pair');
             for(const [source,value] of [['Planilha',left],['PDF',right]]){
               const cell=el(pair,'div');
-              el(cell,'small',source);
+              el(cell,'small',reason.includes(', ')?field+' · '+source:source);
               if(field==='Nome'&&left&&right){
                 appendNameDiff(el(cell,'strong'),right,left,source==='PDF'?'official':'system',true);
               }else el(cell,'strong',value||'Não informado');
@@ -1952,12 +2021,12 @@ function tempoRelativo(data) {
     }
     data.forEach((t,i)=>{
       t.button=el(tabs,'button');t.button.type='button';
-      t.button.onclick=()=>{active=i;search.value='';draw()};
+      t.button.onclick=()=>{active=i;draw()};
     });
-    sel.onchange=search.oninput=draw;draw();
+    sel.onchange=draw;draw();
   }
 
-  async function beginActiveConference(){
+  async function beginActiveConference(state={}){
     petFlow=null; validityFlow=null; clearActionConversation();
     addActionSessionBack('Conferência de ativos'); els.actionGrid.style.display='none'; els.actionFoot.style.display='none';
 
@@ -1973,16 +2042,29 @@ function tempoRelativo(data) {
         const ws=wb.Sheets[sheet];
         return ws ? XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}) : [];
       };
+      const branches=read('RESUMO GERAL').filter(r=>r.Filial&&r.Filial!=='TOTAL'&&/^\d+$/.test(r.PDF)).map(r=>r.Filial);
+      if(!branches.length)throw Error('Resumo de filiais ausente');
+      const people=(await Promise.all(branches.map(async branch=>{
+        const tab=SHEET_TABS.find(t=>norm(t)===norm(branch));
+        if(!tab)throw Error('Filial desconhecida: '+branch);
+        const rows=await fetchTab(tab,true);
+        if(!rows.length)throw Error('Controle vazio em '+tab);
+        return rows.map(r=>({...r,filial:branch}));
+      }))).flat();
+      if(!loadingCard.isConnected)return;
+      const alerts=currentAlerts(read('DIVERGÊNCIAS'),people,norm);
+      for(const p of people.filter(p=>/00001$/.test(p.motorista))){
+        const admission=read('ADMITIDOS').find(a=>norm(a.FILIAL)===norm(p.filial)&&norm(a['Nome no PDF'])===norm(p.motorista.slice(0,-5)));
+        if(!admission)continue;
+        const reasons=['Nome'];
+        if(normalizeMatricula(p.matricula)!==normalizeMatricula(admission['Matrícula']))reasons.push('Matrícula');
+        if(fmtDate(p.admissao)!==fmtDate(parseComplementarDate(admission['Data de admissão'])))reasons.push('Admissão');
+        alerts.push({'Filial de referência':p.filial,'Classificação':'Revisar cadastro','Campos divergentes':reasons.join(', '),
+          'Nome na planilha':p.motorista,'Nome no PDF':admission['Nome no PDF'],'Matrícula na planilha':p.matricula,
+          'Matrícula no PDF':admission['Matrícula'],'Admissão na planilha':p.admissao?fmtDate(p.admissao):'','Admissão no PDF':admission['Data de admissão']});
+      }
       const report=document.createElement('div');
       report.className='action-msg system';
-      reportPanel(report,wb,read,norm);
-      if(!loadingCard.isConnected)return;
-      loadingCard.replaceWith(report);
-      els.actionBody.scrollTop=0;
-      if(!rawRows.length){
-        actionAppend('system','Carregue os dados das filiais para comparar com o cadastro atual.');els.actionBody.scrollTop=0;
-        return;
-      }
       const matriculaKey=v=>String(v??'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
       const normalizeDate=v=>{
         if(v instanceof Date && !isNaN(v.getTime())) return `${v.getFullYear()}-${String(v.getMonth()+1).padStart(2,'0')}-${String(v.getDate()).padStart(2,'0')}`;
@@ -1993,7 +2075,7 @@ function tempoRelativo(data) {
         if(m) return `${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`;
         return '';
       };
-      const sys=rawRows.map(r=>({
+      const sys=people.map(r=>({
         name:String(r.motorista||'').trim(),
         branch:String(r.filial||'').trim(),
         matricula:matriculaKey(r.matricula||r.matriculaMotorista||''),
@@ -2039,6 +2121,16 @@ function tempoRelativo(data) {
         if(!name) return 'none';
         const sameBranch=sys.filter(r=>!branch||norm(r.branch)===branch);
         let candidates=sameBranch.filter(r=>norm(r.name)===name);
+        if(!candidates.length && entry.name.length>=23){
+          const incomplete=sameBranch.find(r=>norm(r.name).replace(/00001$/,'')===name && norm(r.name)!==name);
+          if(incomplete){
+            addConflict(entry.name+' · '+entry.branch+' — o nome no Controle termina com o código 00001. Confira o cadastro antes de incluir novamente.');
+            return 'conflict';
+          }
+        }
+        if(!candidates.length && entry.name.length>=23 && entry.matricula){
+          candidates=sameBranch.filter(r=>norm(r.name).startsWith(name)&&r.matricula===matriculaKey(entry.matricula));
+        }
         if(!candidates.length){
           // Nomes com mais de 90% de semelhança são considerados a mesma pessoa.
           // A comparação continua limitada à mesma filial para reduzir falsos positivos.
@@ -2127,6 +2219,15 @@ function tempoRelativo(data) {
       const removedDrivers=[...dismissals,...noticeDrivers]
         .filter(r=>identityStatus(r)==='match')
         .filter((r,i,arr)=>arr.findIndex(x=>matchesDriver(x,r))===i);
+      const current={
+        'DIVERGÊNCIAS':alerts,
+        'ADMITIDOS':read('ADMITIDOS').filter(r=>newDrivers.some(d=>d.name===String(r['Nome no PDF']||r.Nome).trim()&&d.branch===r.FILIAL&&d.matricula===String(r['Matrícula']).trim())),
+        'DEMITIDOS':read('DEMITIDOS').filter(r=>removedDrivers.some(d=>d.name===String(r.Nome).trim()&&d.branch===r.FILIAL&&d.matricula===String(r['Matrícula']).trim())),
+        'POSSÍVEIS TRANSFERÊNCIAS':read('POSSÍVEIS TRANSFERÊNCIAS').filter(r=>alerts.some(a=>a['Campos divergentes'].includes('Filial')&&a['Nome no PDF']===r['Nome no PDF']&&a['Filial no PDF']===r['Filial no PDF']))
+      };
+      reportPanel(report,wb,key=>current[key]??read(key),norm,people,state);
+      loadingCard.replaceWith(report);
+      els.actionBody.scrollTop=0;
       const dateText=v=>{
         if(!v) return '';
         const m=String(v).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
@@ -2199,7 +2300,7 @@ function tempoRelativo(data) {
       if(!loadingCard.isConnected)return;
       loadingCard.remove();
       console.error('Conferência Ativos:',err);
-      actionAppend('system','Não foi possível ler o relatório. Confira a conexão e o acesso ao Google Sheets.');
+      actionAppend('system','Não foi possível atualizar o Controle e o relatório. Confira o acesso às abas no Google Sheets e tente novamente.');
     }
   }
 
@@ -2217,7 +2318,7 @@ function tempoRelativo(data) {
         for(let k=lastMatch+1;k<m;k++)sameB.add(k);
       }else{
         const first=lastMatch+1;
-        if(first<m && b[first].startsWith(a[n-1])){
+        if(first<m && !/00001$/.test(b[first]) && b[first].startsWith(a[n-1])){
           sameA.add(n-1);
           for(let k=first;k<m;k++)sameB.add(k);
         }
@@ -2235,9 +2336,19 @@ function tempoRelativo(data) {
 
   document.getElementById('actionConference').addEventListener('click',beginOfficialConference);
   document.getElementById('actionActiveConference').addEventListener('click',beginActiveConference);
+  function refreshVisibleReport(){
+    const panel=els.actionBody.querySelector('.active-report');
+    if(!panel || document.hidden || !els.actionPanel.classList.contains('open'))return;
+    if(Date.now()-Number(panel.dataset.checked)>10000)panel.querySelector('.action-roster-back').click();
+  }
+  document.addEventListener('visibilitychange',refreshVisibleReport);
+  els.actionFab.addEventListener('click',refreshVisibleReport);
+  setInterval(refreshVisibleReport,5*60*1000);
   document.getElementById('btnRefreshData').addEventListener('click',()=>{
     const btn=document.getElementById('btnRefreshData');
     btn.disabled=true; btn.style.transform='rotate(360deg)';
+    const openReport=els.actionBody.querySelector('.active-report');
+    if(openReport && els.actionPanel.classList.contains('open'))openReport.querySelector('.action-roster-back').click();
     Promise.resolve(loadData()).finally(()=>{btn.disabled=false;btn.style.transform='';});
   });
   document.getElementById('actionExport').addEventListener('click',()=>{
@@ -2549,7 +2660,7 @@ function tempoRelativo(data) {
         return {
           motorista: cellText(c[iNome]),
           cpf: iCpf>-1 ? cellText(c[iCpf]) : '',
-          matricula: iMat>-1 ? cellText(c[iMat]) : '',
+          ...controlMat(iMat>-1 ? c[iMat] : null),
           admissao: admissaoDate,
           // A filial é o nome da aba; a coluna FILIAL não é mais necessária.
           filial: tabName,
@@ -2722,21 +2833,32 @@ function tempoRelativo(data) {
     });
   }
 
-  async function fetchTab(tabName){
-    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tabName)}&_=${Date.now()}`;
-    const res = await fetch(url);
+  async function fetchTab(tabName,forReport=false){
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(tabName)}&_=${Date.now()}`;
+    const res = await fetch(url,{cache:'no-store'});
     if(!res.ok) throw new Error('HTTP ' + res.status + ' em ' + tabName);
     const text = await res.text();
     const jsonStr = text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1);
     const data = JSON.parse(jsonStr);
     if(!data.table || !data.table.rows) throw new Error('Formato inesperado em ' + tabName);
+    if(forReport===true){
+      // O relatório usa todas as linhas do Controle, antes dos filtros do painel.
+      const columns=data.table.cols.map(c=>normalizeName(c.label));
+      const name=columns.indexOf('MOTORISTAS'),date=columns.indexOf('ADMISSAO');
+      const mat=columns.findIndex(k=>['MAT.','MATRICULA','MAT'].includes(k));
+      if(Math.min(name,date,mat)<0)throw Error('Cabeçalhos inválidos em '+tabName);
+      return data.table.rows.map(r=>({
+        motorista:String(cellText(r.c[name])).trim(),...controlMat(r.c[mat]),
+        admissao:parseGvizDate(r.c[date]),filial:tabName
+      })).filter(p=>p.motorista);
+    }
     return parseTabRows(data, tabName);
   }
 
   async function loadData(){
     setStatus('off','Carregando…');
     try{
-      const results = await Promise.allSettled(SHEET_TABS.map(fetchTab));
+      const results = await Promise.allSettled(SHEET_TABS.map(tab=>fetchTab(tab)));
       let merged = [];
       let failed = [];
       results.forEach((r, i) => {
