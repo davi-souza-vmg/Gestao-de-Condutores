@@ -675,6 +675,10 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
 .ar-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:7px}
 .ar-pair>div{background:#f3f6fa;border-radius:7px;padding:7px;min-width:0}
 .ar-pair strong{font-size:12px;line-height:1.4}
+.ar-copy-name{font:inherit;font-weight:700;line-height:1.45;overflow-wrap:anywhere;display:block;text-align:left;padding:4px 0;border:none;background:none;color:#193d67;cursor:pointer;max-width:100%}
+.ar-copy-name:after{content:' ⧉';color:#527298;font-size:15px}
+.ar-copy-name:hover{text-decoration:underline;text-underline-offset:3px}
+.ar-copy-name[data-copy]:after{content:attr(data-copy);font-size:12px;color:#146456}
 .ar-list summary{cursor:pointer;list-style:none;position:relative;padding-right:20px}
 .ar-list summary::-webkit-details-marker{display:none}
 .ar-list summary:after{content:'⌄';position:absolute;right:0;top:0;font-size:20px;color:#325686}
@@ -1852,6 +1856,22 @@ function tempoRelativo(data) {
     return wb;
   }
 
+  function copyNameButton(value){
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='ar-copy-name';
+    button.textContent=value||'Nome indisponível';
+    button.disabled=!value;
+    button.title='Copiar nome';
+    button.setAttribute('aria-label','Copiar nome de '+value);
+    button.addEventListener('click',event=>{
+      event.preventDefault();
+      event.stopPropagation();
+      copyToClipboard(value,button);
+    });
+    return button;
+  }
+
   function currentAlerts(original,people,norm){
     const result=[], groups=new Map();
     for(const p of people){
@@ -1887,8 +1907,7 @@ function tempoRelativo(data) {
         continue;
       }
       const p=candidates[0],fields=[];
-      const full=norm(p.motorista),pdf=norm(old['Nome no PDF']);
-      if(pdf && full!==pdf && !(String(old['Nome no PDF']).trim().length>=23 && full.startsWith(pdf)))fields.push('Nome');
+      const full=norm(p.motorista);
       if(old['Matrícula no PDF'] && normalizeMatricula(p.matricula)!==normalizeMatricula(old['Matrícula no PDF']))fields.push('Matrícula');
       if(old['Admissão no PDF'] && fmtDate(p.admissao)!==fmtDate(parseComplementarDate(old['Admissão no PDF'])))fields.push('Admissão');
       if(reason.includes('Cadastro duplicado')&&people.some(q=>q!==p&&norm(q.motorista)===full&&
@@ -1939,6 +1958,17 @@ function tempoRelativo(data) {
     refresh.onclick=()=>beginActiveConference({branch:sel.value,tab:data[active].key});
     panel.dataset.checked=String(Date.now());
     const branch=r=>r['Filial de referência']||r['Filial na planilha']||r.FILIAL||r['Filial no PDF'];
+    function displayName(r){
+      const source=r['Nome na planilha']||r.Nome||r['Nome no PDF'];
+      if(r['Classificação'] && r['Nome na planilha'])return source;
+      const mat=normalizeMatricula(r['Matrícula na planilha']||r['Matrícula']||r['Matrícula no PDF']);
+      const local=people.filter(p=>norm(p.filial)===norm(branch(r)));
+      const byMat=local.filter(p=>mat&&normalizeMatricula(p.matricula)===mat);
+      const byName=local.filter(p=>norm(p.motorista)===norm(source));
+      if(byName.length===1)return byName[0].motorista;
+      if(byMat.length===1)return byMat[0].motorista;
+      return source;
+    }
     const branches=new Set(data.flatMap(t=>t.rows.map(branch)).filter(Boolean));
     const grid=wb.Sheets['RESUMO GERAL']?XLSX.utils.sheet_to_json(wb.Sheets['RESUMO GERAL'],{header:1,raw:false,defval:''}):[];
     const totals=grid.slice(1).filter(r=>r[0] && /^\d+$/.test(r[1]) && /^\d+$/.test(r[2]));
@@ -1974,27 +2004,24 @@ function tempoRelativo(data) {
       rows.forEach(r=>{
         const warning=r['Classificação'];
         const card=el(list,'article',null,warning==='Erro de formatação'?'ar-format':warning?'ar-review':'');
-        const name=r.Nome||r['Nome na planilha']||r['Nome no PDF'];
+        const name=displayName(r);
         if(warning){
           const reason=r['Campos divergentes']||warning;
           el(card,'small',branch(r));
-          el(card,'strong',name);
+          card.append(copyNameButton(name));
           el(card,'b',reason);
           const compare=(field,left,right)=>{
             const pair=el(card,'div',null,'ar-pair');
             for(const [source,value] of [['Planilha',left],['PDF',right]]){
               const cell=el(pair,'div');
               el(cell,'small',reason.includes(', ')?field+' · '+source:source);
-              if(field==='Nome'&&left&&right){
-                appendNameDiff(el(cell,'strong'),right,left,source==='PDF'?'official':'system',true);
-              }else el(cell,'strong',value||'Não informado');
+              el(cell,'strong',value||'Não informado');
             }
           };
           if(reason.includes('Matrícula repetida')){
             el(card,'div','Matrícula '+(r['Matrícula na planilha']||r['Matrícula no PDF']));
             return;
           }
-          if(reason.includes('Nome')){card.querySelector('strong').remove();compare('Nome',r['Nome na planilha'],r['Nome no PDF'])}
           if(reason.includes('Matrícula como data')){
             const date=String(r['Célula e data original']||'').split('—').pop().trim();
             el(card,'div','Data '+date+' → matrícula '+r['Matrícula na planilha']);
@@ -2008,13 +2035,13 @@ function tempoRelativo(data) {
         const details=el(card,'details');
         const head=el(details,'summary');
         el(head,'small',branch(r));
-        el(head,'strong',name);
+        head.append(copyNameButton(name));
         if(r['Início das férias'])el(head,'div',r['Início das férias']+' a '+r['Fim das férias']);
         if(r['Início do afastamento'])el(head,'div','Desde '+r['Início do afastamento']);
         const fields=el(details,'dl');
         Object.entries(r).forEach(([k,v])=>{
           if(!v||['Início das férias','Fim das férias','Início do afastamento','FILIAL','Filial de referência','Classificação','Campos divergentes','Nome'].includes(k))return;
-          if(k==='Nome no PDF'&&!r['Nome na planilha']&&!warning)return;
+          if(['Nome no PDF','Nome na planilha','Conferir nome'].includes(k))return;
           el(fields,'dt',k);el(fields,'dd',v);
         });
       });
@@ -2056,9 +2083,10 @@ function tempoRelativo(data) {
       for(const p of people.filter(p=>/00001$/.test(p.motorista))){
         const admission=read('ADMITIDOS').find(a=>norm(a.FILIAL)===norm(p.filial)&&norm(a['Nome no PDF'])===norm(p.motorista.slice(0,-5)));
         if(!admission)continue;
-        const reasons=['Nome'];
+        const reasons=[];
         if(normalizeMatricula(p.matricula)!==normalizeMatricula(admission['Matrícula']))reasons.push('Matrícula');
         if(fmtDate(p.admissao)!==fmtDate(parseComplementarDate(admission['Data de admissão'])))reasons.push('Admissão');
+        if(!reasons.length)continue;
         alerts.push({'Filial de referência':p.filial,'Classificação':'Revisar cadastro','Campos divergentes':reasons.join(', '),
           'Nome na planilha':p.motorista,'Nome no PDF':admission['Nome no PDF'],'Matrícula na planilha':p.matricula,
           'Matrícula no PDF':admission['Matrícula'],'Admissão na planilha':p.admissao?fmtDate(p.admissao):'','Admissão no PDF':admission['Data de admissão']});
@@ -2120,11 +2148,13 @@ function tempoRelativo(data) {
         const name=norm(entry.name), branch=norm(entry.branch), date=normalizeDate(entry.date);
         if(!name) return 'none';
         const sameBranch=sys.filter(r=>!branch||norm(r.branch)===branch);
+        const byMat=sameBranch.filter(r=>entry.matricula&&r.matricula===matriculaKey(entry.matricula));
         let candidates=sameBranch.filter(r=>norm(r.name)===name);
+        if(byMat.length===1 && (!candidates.length||candidates.includes(byMat[0])))candidates=byMat;
         if(!candidates.length && entry.name.length>=23){
           const incomplete=sameBranch.find(r=>norm(r.name).replace(/00001$/,'')===name && norm(r.name)!==name);
           if(incomplete){
-            addConflict(entry.name+' · '+entry.branch+' — o nome no Controle termina com o código 00001. Confira o cadastro antes de incluir novamente.');
+            entry.controlName=incomplete.name;
             return 'conflict';
           }
         }
@@ -2142,7 +2172,6 @@ function tempoRelativo(data) {
             const best=fuzzy.filter(x=>Math.abs(x.score-top)<0.000001);
             if(best.length===1){
               candidates=[best[0].record];
-              addConflict(`Possível correspondência por nome parecido: no relatório consta “${entry.name}” e no sistema “${best[0].record.name}” (${Math.round(best[0].score*100)}% de semelhança)${date&&best[0].record.date?'; data de admissão coincidente':''}. Foi considerado o mesmo cadastro para evitar duplicidade; confira o nome no documento original.`);
             }else{
               addConflict(`O nome “${entry.name}” se parece com mais de um cadastro na filial ${entry.branch||'não informada'} (${best.map(x=>x.record.name).join('; ')}). Conferir manualmente antes de registrar.`);
               return 'conflict';
@@ -2150,21 +2179,20 @@ function tempoRelativo(data) {
           }
         }
         if(!candidates.length) {
-          // Matrícula coincidente com outro nome é apenas um alerta, jamais uma correspondência.
-          const sameMat=sys.filter(r=>entry.matricula && matriculaKey(r.matricula)===matriculaKey(entry.matricula) && (!branch||norm(r.branch)===branch));
-          sameMat.filter(r=>norm(r.name)!==name).forEach(r=>addConflict(`A matrícula ${entry.matricula} na filial ${entry.branch||r.branch} aparece para ${r.name} no sistema e para ${entry.name} no relatório. Conferir manualmente.`));
+          if(byMat.length>1)return 'conflict';
           return 'none';
         }
         const dateCandidates=date?candidates.filter(r=>r.date===date):candidates;
         if(date && candidates.some(r=>r.date) && !dateCandidates.length){
-          addConflict(`Nome e filial coincidem para ${entry.name} (${entry.branch||'filial não informada'}), mas a data de admissão diverge entre o relatório e o sistema.`);
+          addConflict(`A admissão de ${candidates[0].name} (${entry.branch||'filial não informada'}) diverge entre o relatório e o sistema.`);
           return 'conflict';
         }
-        if(dateCandidates.length===1) return 'match';
+        if(dateCandidates.length===1){entry.controlName=dateCandidates[0].name;return 'match';}
         if(dateCandidates.length>1){
           addConflict(`Há mais de um registro de ${entry.name} na filial ${entry.branch||'não informada'}${date?' com a mesma data de admissão':''}. Conferir manualmente.`);
           return 'conflict';
         }
+        if(candidates.length===1)entry.controlName=candidates[0].name;
         // Sem data no relatório: se houver vários homônimos na filial, não decidir automaticamente.
         if(candidates.length>1){
           addConflict(`Há homônimos de ${entry.name} na filial ${entry.branch||'não informada'}; a data de admissão não permite distinguir os registros.`);
@@ -2271,11 +2299,11 @@ function tempoRelativo(data) {
           const card=document.createElement('div'); card.style.cssText='padding:12px;border:1px solid var(--border-color,#dbe2ee);border-radius:12px;margin:8px 0;background:var(--card-bg,#fff);';
           const top=document.createElement('div');top.style.cssText='display:flex;align-items:flex-start;gap:8px;';
           const dot=document.createElement('span');dot.textContent=kind==='add'?'＋':'−';dot.style.cssText=`display:inline-flex;align-items:center;justify-content:center;flex:0 0 25px;height:25px;border-radius:8px;font-weight:800;color:${kind==='add'?'#16804a':'#b4232c'};background:${kind==='add'?'#e8f8ef':'#fff0f0'};`;
-          const name=document.createElement('strong');name.textContent=r.name;name.style.cssText='font-size:13px;line-height:1.4;overflow-wrap:anywhere;';
+          const name=copyNameButton(r.controlName||r.name);
           top.append(dot,name);card.appendChild(top);
           const meta=document.createElement('div');meta.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 33px;';
           const branchChip=document.createElement('span');branchChip.textContent='⌖ '+(r.branch||'Filial não informada');branchChip.style.cssText='font-size:10px;color:var(--muted-color,#64748b);background:var(--input-bg,rgba(100,116,139,.07));padding:5px 7px;border-radius:7px;';meta.appendChild(branchChip);
-          const makeCopyChip=(label,value)=>{if(!value)return;const chip=document.createElement('button');chip.type='button';chip.textContent=label;chip.title='Clique para copiar';chip.style.cssText='font:inherit;font-size:10px;color:var(--muted-color,#64748b);background:var(--input-bg,rgba(100,116,139,.07));padding:5px 7px;border-radius:7px;border:1px dashed var(--border-color,#cbd5e1);cursor:pointer;';chip.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(String(value));showCopyToast('Copiado: '+value);}catch(e){const ta=document.createElement('textarea');ta.value=String(value);document.body.appendChild(ta);ta.select();try{document.execCommand('copy');showCopyToast('Copiado: '+value);}catch(_){showCopyToast('Não foi possível copiar');}ta.remove();}});meta.appendChild(chip);};
+          const makeCopyChip=(label,value)=>{if(!value)return;const chip=document.createElement('button');chip.type='button';chip.textContent=label;chip.title='Clique para copiar';chip.style.cssText='font:inherit;font-size:10px;color:var(--muted-color,#64748b);background:var(--input-bg,rgba(100,116,139,.07));padding:5px 7px;border-radius:7px;border:1px dashed var(--border-color,#cbd5e1);cursor:pointer;';chip.addEventListener('click',()=>copyToClipboard(value,chip));meta.appendChild(chip);};
           makeCopyChip('▣ Matrícula '+r.matricula,r.matricula);
           makeCopyChip('▣ Admissão '+dateText(r.date),r.date?dateText(r.date):'');
           card.appendChild(meta);
@@ -2302,30 +2330,6 @@ function tempoRelativo(data) {
       console.error('Conferência Ativos:',err);
       actionAppend('system','Não foi possível atualizar o Controle e o relatório. Confira o acesso às abas no Google Sheets e tente novamente.');
     }
-  }
-
-  function appendNameDiff(container, officialName, systemName, side, cadastro=false){
-    const tokenize = value => String(value||'').match(/[^\s]+/g)||[];
-    const a=tokenize(officialName), b=tokenize(systemName), n=a.length, m=b.length;
-    const dp=Array.from({length:n+1},()=>Array(m+1).fill(0));
-    for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) dp[i][j]=a[i].toLocaleUpperCase('pt-BR')===b[j].toLocaleUpperCase('pt-BR')?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1]);
-    const sameA=new Set(), sameB=new Set();let i=0,j=0;
-    while(i<n&&j<m){if(a[i].toLocaleUpperCase('pt-BR')===b[j].toLocaleUpperCase('pt-BR')){sameA.add(i++);sameB.add(j++);}else if(dp[i+1][j]>=dp[i][j+1])i++;else j++;}
-    // O PDF é a sequência a. Desconsidere apenas o final cortado pelo limite da coluna.
-    if(cadastro && officialName.trim().length>=23 && n && m){
-      const lastMatch=Math.max(-1,...sameB);
-      if(sameA.has(n-1)){
-        for(let k=lastMatch+1;k<m;k++)sameB.add(k);
-      }else{
-        const first=lastMatch+1;
-        if(first<m && !/00001$/.test(b[first]) && b[first].startsWith(a[n-1])){
-          sameA.add(n-1);
-          for(let k=first;k<m;k++)sameB.add(k);
-        }
-      }
-    }
-    const tokens=side==='official'?a:b, same=side==='official'?sameA:sameB;
-    tokens.forEach((token,index)=>{if(index)container.appendChild(document.createTextNode(' '));const span=document.createElement('span');span.textContent=token;if(!same.has(index)&&cadastro){span.style.cssText='color:#971b32;background:#ffe1e6;border-radius:3px;padding:1px 2px';}else if(!same.has(index)){span.style.cssText='padding:1px 3px;border-radius:4px;font-weight:800;color:'+(side==='official'?'#147a45':'#b4232c')+';background:'+(side==='official'?'#dcfce7':'#fee2e2')+';';span.title=side==='official'?'Trecho correto conforme relatório oficial':'Trecho diferente no sistema';}container.appendChild(span);});
   }
 
   function beginOfficialConference(){
@@ -4066,18 +4070,31 @@ els.confSub.textContent = `Arquivo atualizado ${textoRelativo}`;
     return d.toLocaleDateString('pt-BR');
   }
 
-  function copyToClipboard(text, el){
-    if(!text) return;
-    const restore = el.textContent;
-    const done = () => { el.textContent = 'Copiado ✓'; setTimeout(() => { el.textContent = restore; }, 1100); };
-    if(navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(text).then(done).catch(done);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = text; document.body.appendChild(ta); ta.select();
-      try{ document.execCommand('copy'); }catch(e){}
-      document.body.removeChild(ta);
-      done();
+  async function copyToClipboard(text, el){
+    if(!text)return;
+    let ok=false;
+    try{
+      await navigator.clipboard.writeText(String(text));
+      ok=true;
+    }catch{
+      const ta=document.createElement('textarea');
+      ta.value=String(text);
+      ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      try{ok=document.execCommand('copy')}catch{}
+      ta.remove();
+      el.focus({preventScroll:true});
+    }
+    clearTimeout(el.copyTimer);
+    const feedback=ok?'Copiado ✓':'Falha ao copiar';
+    if(el.classList.contains('ar-copy-name')){
+      el.dataset.copy=' · '+feedback;
+      el.copyTimer=setTimeout(()=>delete el.dataset.copy,1500);
+    }else{
+      el.originalLabel??=el.textContent;
+      el.textContent=feedback;
+      el.copyTimer=setTimeout(()=>{el.textContent=el.originalLabel},1500);
     }
   }
 
