@@ -636,6 +636,22 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
   @media(prefers-reduced-motion:reduce){.stat,.mcard,.btn,.pagination button{transition:none!important}}
 </style>
 
+<style>
+.action-msg.system:has(.active-report){width:100%;max-width:100%;box-sizing:border-box;flex:none}
+.active-report{font-size:13px;overflow-wrap:anywhere;border-bottom:1px solid var(--line);margin-bottom:16px;padding-bottom:12px}
+.active-report select,.active-report input,.ar-tabs button{font:inherit;color:inherit;background:var(--bg,#f8fafc);border:1px solid var(--line,#ddd);padding:9px;border-radius:9px;width:100%;box-sizing:border-box;margin:8px 0}
+.ar-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.ar-tabs button{cursor:pointer;margin:0;font-weight:600;font-size:12px}
+.ar-tabs button[aria-pressed=true]{background:#254a89;color:white}
+.ar-stats,.ar-list small,.ar-list dt{color:#53677e;font-size:12px}
+.ar-stats{margin-bottom:9px}
+.ar-list article{margin-top:9px;padding:11px;border:1px solid #dde5ef;border-left:4px solid #4779ba;border-radius:10px}
+.ar-list strong,.ar-list b{display:block;margin:3px 0}
+.ar-list .ar-review{border-left-color:#bc3347}.ar-review b{color:#aa2437}
+.ar-list .ar-format{border-left-color:#d99c14}.ar-format b{color:#815000}
+.ar-list dl{display:grid;grid-template-columns:42% 1fr;gap:4px 8px;margin:8px 0 0;font-size:12px}
+.ar-list dd{margin:0;font-weight:600}
+</style>
 </head>
 <body>
 
@@ -992,7 +1008,7 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
 
       <button type="button" class="action-card" id="actionActiveConference">
         <div class="action-card-icon">↔</div>
-        <div><strong>Conferência Ativos</strong><span>Admitidos que faltam cadastrar e desligados/aviso prévio ainda presentes no sistema.</span></div>
+        <div><strong>Conferência Ativos</strong><span>Resumo por filial, divergências, movimentações, afastamentos e férias.</span></div>
         <span class="action-arrow">›</span>
       </button>
 
@@ -1153,7 +1169,7 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
       rows.sort((a,b)=>(a.motorista||'').localeCompare(b.motorista||'','pt-BR'));
       list.innerHTML=rows.map(r=>{
         const detalhe=type==='afastados'
-          ? (r.afastadoInfo && r.afastadoInfo.fim ? `Até ${fmtDate(r.afastadoInfo.fim)}` : 'Afastado')
+          ? (r.afastadoInfo?.inicio ? `Desde ${fmtDate(r.afastadoInfo.inicio)}` : 'Afastado')
           : (r.ferias && r.ferias.inicio && r.ferias.fim ? `${fmtDate(r.ferias.inicio)} a ${fmtDate(r.ferias.fim)}` : 'Em férias');
         return `<div class="action-roster-item"><div class="action-roster-avatar">${escapeHtml((r.motorista||'?').trim().charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(r.motorista||'—')}</strong><span>${escapeHtml(r.filial||'')} · ${escapeHtml(detalhe)}</span></div></div>`;
       }).join('');
@@ -1568,7 +1584,7 @@ Motoristas: ${validityFlow.count}
   const XLSX_PATH = '../relCondutores.xlsx';
   // Controle complementar de afastamentos e férias.
   // O arquivo fica na raiz do repositório, junto do relCondutores.xlsx.
-  const RESULTADO_CONFERENCIA_PATH = '../resultado_conferencia.xlsx';
+  const RESULTADO_CONFERENCIA_PATH = 'https://docs.google.com/spreadsheets/d/1cYfBXp44RV0urBnU8lw7Fz_UtMvAoTtH-rQcIAerzPk/export?format=xlsx';
   let ultimaConferencia = []; // Já existe no seu código
 let dataUltimoArquivo = null; // Crie esta variável
 
@@ -1622,6 +1638,7 @@ function tempoRelativo(data) {
       actionAppend('system','Não foi possível carregar o leitor de Excel. Verifique sua conexão e tente novamente.');
       return;
     }
+    if(typeof XLSX==='undefined'){actionAppend('system','Leitor de planilhas indisponível. Recarregue o site.');return;}
     const loadingCard=document.createElement('div'); loadingCard.className='conf-loading';
     loadingCard.innerHTML='<div class="conf-loading-orbit" aria-hidden="true"></div><div><div class="conf-loading-title">Conferência Ativos em andamento<span class="conf-loading-dots"></span></div><div class="conf-loading-sub">Estamos comparando os cadastros para encontrar apenas o que precisa da sua atenção.</div></div>'; 
     els.actionBody.appendChild(loadingCard); els.actionBody.scrollTop=els.actionBody.scrollHeight;
@@ -1714,7 +1731,7 @@ function tempoRelativo(data) {
       const resultCard=document.createElement('div'); resultCard.className='action-msg system';
       resultCard.style.cssText='border-radius:16px;padding:16px;border:1px solid '+(issues.length?'#f2d39b':'#b9e7d1')+';background:'+(issues.length?'#fffaf0':'#f0fbf5')+';color:#17324d;';
       const resultTitle=document.createElement('div'); resultTitle.style.cssText='font-size:16px;font-weight:850;line-height:1.35;';
-      resultTitle.textContent=issues.length?'🧭 Encontramos alguns pontos para revisar':'🏆 Tudo em dia!'; resultCard.appendChild(resultTitle);
+      resultTitle.textContent=issues.length?'🧭 Encontramos alguns pontos para revisar':'🏆 Movimentações em dia'; resultCard.appendChild(resultTitle);
       const resultSub=document.createElement('div'); resultSub.style.cssText='font-size:12px;line-height:1.5;margin-top:5px;color:#475569;';
       resultSub.textContent=issues.length?`A conferência encontrou ${issues.length} ponto(s) que merecem atenção.`:'A conferência terminou sem encontrar diferenças nos dados verificados.'; resultCard.appendChild(resultSub);
       const stats=document.createElement('div'); stats.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:13px;';
@@ -1777,33 +1794,114 @@ function tempoRelativo(data) {
       
     }catch(err){if(loadingCard&&loadingCard.isConnected)loadingCard.remove();console.error('Conferência oficial:',err);actionAppend('system','Não foi possível concluir a conferência: '+(err.message||'erro inesperado')+' Confira se o arquivo relCondutores.xlsx está público no GitHub e tente novamente.');}
   }
+  async function loadActiveReport(){
+    const response=await fetch(RESULTADO_CONFERENCIA_PATH+'&v='+Date.now(),{cache:'no-store',credentials:'omit'});
+    if(!response.ok) throw new Error('Relatório indisponível (HTTP '+response.status+').');
+    const wb=XLSX.read(await response.arrayBuffer(),{type:'array',cellDates:false});
+    for(const key of ['AFASTADOS','FERIAS','ADMITIDOS','DEMITIDOS']){
+      if(!wb.Sheets[key]) throw new Error('Planilha inválida. Falta a aba '+key+'.');
+    }
+    return wb;
+  }
+
+  function reportPanel(root,wb,read,norm){
+    const sections=[
+      ['DIVERGÊNCIAS','Divergências'],['ADMITIDOS','Admitidos'],['DEMITIDOS','Demitidos'],
+      ['AFASTADOS','Afastados'],['FERIAS','Férias'],['AVISO_PREVIO','Aviso prévio'],
+      ['POSSÍVEIS TRANSFERÊNCIAS','Transferências a conferir']
+    ].filter(([key])=>wb.Sheets[key]);
+    const data=sections.map(([key,label])=>({key,label,rows:read(key)}));
+    const panel=document.createElement('section');
+    panel.className='active-report';
+    root.append(panel);
+    const el=(parent,tag,text,cls)=>{
+      const n=document.createElement(tag);
+      if(cls)n.className=cls;
+      if(text!=null)n.textContent=text;
+      parent.append(n);return n;
+    };
+    el(panel,'strong','Relatório de ativos · Google Sheets');
+    const branch=r=>r['Filial de referência']||r['Filial na planilha']||r.FILIAL||r['Filial no PDF'];
+    const branches=new Set(data.flatMap(t=>t.rows.map(branch)).filter(Boolean));
+    const grid=wb.Sheets['RESUMO GERAL']?XLSX.utils.sheet_to_json(wb.Sheets['RESUMO GERAL'],{header:1,raw:false,defval:''}):[];
+    const totals=grid.slice(1).filter(r=>r[0] && /^\d+$/.test(r[1]) && /^\d+$/.test(r[2]));
+    totals.forEach(r=>{if(r[0]!=='TOTAL')branches.add(r[0])});
+    const sel=el(panel,'select');sel.setAttribute('aria-label','Filial do relatório');
+    sel.add(new Option('Todas as filiais',''));
+    [...branches].sort().forEach(b=>sel.add(new Option(b,b)));
+    const stats=el(panel,'div','','ar-stats');
+    const repeated=el(panel,'div','','ar-stats');
+    const tabs=el(panel,'div','','ar-tabs');
+    const search=el(panel,'input');search.type='search';search.placeholder='Nome, matrícula ou motivo';search.setAttribute('aria-label',search.placeholder);
+    const count=el(panel,'strong');count.setAttribute('aria-live','polite');
+    const list=el(panel,'div','','ar-list');
+    let active=0;
+    function draw(){
+      const total=totals.find(r=>r[0]===(sel.value||'TOTAL'));
+      stats.textContent=total?total[1]+' na planilha  ·  '+total[2]+' nos PDFs':'';
+      const filter=r=>!sel.value||branch(r)===sel.value;
+      const alerts=data.find(t=>t.key==='DIVERGÊNCIAS');
+      if(alerts){
+        const duplicates=source=>new Set(alerts.rows.filter(filter).filter(r=>r['Campos divergentes']==='Matrícula repetida — '+source).map(r=>branch(r)+'|'+(r['Matrícula na planilha']||r['Matrícula no PDF']))).size;
+        repeated.textContent='Matrículas repetidas · Planilha '+duplicates('Planilha')+' · PDF '+duplicates('PDF');
+      }
+      data.forEach((t,i)=>{
+        t.button.textContent=t.label+' · '+t.rows.filter(filter).length;
+        t.button.setAttribute('aria-pressed',String(i===active));
+      });
+      const curr=data[active];
+      const rows=curr.rows.filter(r=>filter(r)&&norm(Object.values(r).join(' ')).includes(norm(search.value)));
+      count.textContent=curr.label+' ('+rows.length+')';
+      list.replaceChildren();
+      if(!rows.length)el(list,'p','Nenhum registro para esta seleção.');
+      rows.forEach(r=>{
+        const warning=r['Classificação'];
+        const card=el(list,'article',null,warning==='Erro de formatação'?'ar-format':warning?'ar-review':'');
+        el(card,'small',branch(r));
+        const name=r.Nome||r['Nome na planilha']||r['Nome no PDF'];
+        el(card,'strong',name);
+        if(warning)el(card,'b',warning+' · '+r['Campos divergentes']);
+        const fields=el(card,'dl');
+        Object.entries(r).forEach(([k,v])=>{
+          if(!v||['FILIAL','Filial de referência','Classificação','Campos divergentes','Nome'].includes(k))return;
+          if(k==='Nome no PDF'&&!r['Nome na planilha']&&!warning)return;
+          el(fields,'dt',k);el(fields,'dd',v);
+        });
+      });
+    }
+    data.forEach((t,i)=>{
+      t.button=el(tabs,'button');t.button.type='button';
+      t.button.onclick=()=>{active=i;search.value='';draw()};
+    });
+    sel.onchange=search.oninput=draw;draw();
+  }
+
   async function beginActiveConference(){
     petFlow=null; validityFlow=null; clearActionConversation();
     addActionSessionBack(); els.actionGrid.style.display='none'; els.actionFoot.style.display='none';
     actionAppend('user','Conferência Ativos');
-    if(!rawRows || !rawRows.length){
-      actionAppend('system','Não há dados das filiais carregados. Clique em Atualizar dados e tente novamente.');
-      return;
-    }
-    if(typeof XLSX==='undefined'){
-      actionAppend('system','Não foi possível carregar o leitor de Excel. Verifique sua conexão e tente novamente.');
-      return;
-    }
-    const loadingCard=document.createElement('div');
-    loadingCard.className='conf-loading';
-    loadingCard.innerHTML='<div class="conf-loading-orbit" aria-hidden="true"></div><div><div class="conf-loading-title">Conferência Ativos em andamento<span class="conf-loading-dots"></span></div><div class="conf-loading-sub">Estamos comparando os cadastros e verificando quais informações precisam da sua atenção.</div></div>';
+    if(typeof XLSX==='undefined'){actionAppend('system','Leitor de planilhas indisponível. Recarregue o site.');return;}
+    const loadingCard=document.createElement('div'); loadingCard.className='conf-loading';
+    loadingCard.innerHTML='<div class="conf-loading-orbit"></div><div><div class="conf-loading-title">Conferência Ativos em andamento<span class="conf-loading-dots"></span></div><div class="conf-loading-sub">Estamos comparando os cadastros e verificando quais informações precisam da sua atenção.</div></div>';
     els.actionBody.appendChild(loadingCard); els.actionBody.scrollTop=els.actionBody.scrollHeight;
     const loadingStarted=Date.now();
     try{
-      const url='https://raw.githubusercontent.com/davi-souza-vmg/Gestao-de-Condutores/main/resultado_conferencia.xlsx?v='+Date.now();
-      const response=await fetch(url,{cache:'no-store'});
-      if(!response.ok) throw new Error('O GitHub respondeu com HTTP '+response.status+'.');
-      const wb=XLSX.read(await response.arrayBuffer(),{type:'array',cellDates:false});
+      const wb=await loadActiveReport();
       const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
       const read=(sheet)=> {
         const ws=wb.Sheets[sheet];
         return ws ? XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}) : [];
       };
+      const report=document.createElement('div');
+      report.className='action-msg system';
+      reportPanel(report,wb,read,norm);
+      if(!loadingCard.isConnected)return;
+      loadingCard.replaceWith(report);
+      els.actionBody.scrollTop=0;
+      if(!rawRows.length){
+        actionAppend('system','Carregue os dados das filiais para comparar com o cadastro atual.');
+        return;
+      }
       const matriculaKey=v=>String(v??'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
       const normalizeDate=v=>{
         if(v instanceof Date && !isNaN(v.getTime())) return `${v.getFullYear()}-${String(v.getMonth()+1).padStart(2,'0')}-${String(v.getDate()).padStart(2,'0')}`;
@@ -1833,7 +1931,7 @@ function tempoRelativo(data) {
       });
       seenMatriculaGroups.forEach(group=>{
         const names=[...new Set(group.map(r=>norm(r.name)).filter(Boolean))];
-        if(group.length>1 && names.length>1) duplicateMatriculaGroups.push(group);
+        if(group.length>1) duplicateMatriculaGroups.push(group);
       });
       // Comparação aproximada de nomes: tolera pequenos erros de digitação,
       // mas considera também a filial e as datas disponíveis para reduzir falsos positivos.
@@ -1932,7 +2030,7 @@ function tempoRelativo(data) {
           const mats=[...new Set(refs.map(x=>String(x.matricula||'').trim()).filter(Boolean))];
           return `${person.name}: ${mats.length?`matrícula no relatório ${mats.join(' / ')}`:'não localizado nas abas ADMITIDOS, DEMITIDOS ou AVISO_PREVIO'}`;
         });
-        addConflict(`Na filial ${group[0].branch}, a matrícula ${group[0].matricula} aparece para mais de uma pessoa no cadastro atual. Compare com o relatório: ${details.join('; ')}. Confira os nomes e as matrículas antes de alterar o cadastro.`);
+        addConflict(`Na filial ${group[0].branch}, a matrícula ${group[0].matricula} aparece mais de uma vez no cadastro atual. Compare com o relatório: ${details.join('; ')}. Confira os nomes e as matrículas antes de alterar o cadastro.`);
       });
       const matchesDriver=(a,b)=>{
         const sameBranch=!!a.branch&&!!b.branch&&norm(a.branch)===norm(b.branch);
@@ -1961,14 +2059,14 @@ function tempoRelativo(data) {
       head.style.cssText='display:flex;align-items:center;gap:10px;margin-bottom:12px;';
       const mark=document.createElement('span'); mark.textContent='↔'; mark.style.cssText='display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:12px;background:rgba(99,102,241,.12);font-size:20px;';
       const heading=document.createElement('div');
-      const title=document.createElement('strong'); title.textContent='Resultado da conferência'; title.style.cssText='display:block;font-size:14px;';
+      const title=document.createElement('strong'); title.textContent='Pendências no cadastro do site'; title.style.cssText='display:block;font-size:14px;';
       const subtitle=document.createElement('span'); subtitle.textContent='Resultado cruzado com as planilhas das filiais'; subtitle.style.cssText='display:block;font-size:11px;color:var(--muted-color,#64748b);margin-top:3px;';
       heading.append(title,subtitle); head.append(mark,heading); summary.appendChild(head);
       const totalChanges=newDrivers.length+removedDrivers.length;
       if(totalChanges===0 && identityConflicts.length===0){
         const success=document.createElement('div');
         success.style.cssText='padding:16px 14px;border-radius:14px;background:linear-gradient(135deg,#e8f8ef,#f2fbf5);border:1px solid #b8e6ca;text-align:center;margin:4px 0 8px;';
-        success.innerHTML='<div style="font-size:28px;line-height:1.3">🏆</div><strong style="display:block;color:#167344;font-size:15px;margin:4px 0">Tudo em dia!</strong><span style="display:block;color:#397653;font-size:12px;line-height:1.5">Nenhuma admissão ou saída nova precisa ser registrada.</span>';
+        success.innerHTML='<div style="font-size:28px;line-height:1.3">🏆</div><strong style="display:block;color:#167344;font-size:15px;margin:4px 0">Movimentações em dia</strong><span style="display:block;color:#397653;font-size:12px;line-height:1.5">Nenhuma admissão ou saída nova precisa ser registrada.</span>';
         summary.appendChild(success);
       }else{
         const counts=document.createElement('div'); counts.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px;';
@@ -2014,12 +2112,12 @@ function tempoRelativo(data) {
       }
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,1200-(Date.now()-loadingStarted))));
       if(loadingCard.isConnected) loadingCard.remove();
-      els.actionBody.appendChild(summary); els.actionBody.scrollTop=els.actionBody.scrollHeight;
+      if(report.isConnected) els.actionBody.appendChild(summary);
     }catch(err){
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,700-(Date.now()-loadingStarted))));
       if(loadingCard.isConnected) loadingCard.remove();
       console.error('Conferência Ativos:',err);
-      actionAppend('system','Não foi possível concluir a conferência. Verifique sua conexão e tente novamente.');
+      actionAppend('system','Não foi possível ler o relatório. Confira a conexão e o acesso ao Google Sheets.');
     }
   }
 
@@ -2711,6 +2809,7 @@ function tempoRelativo(data) {
           matricula: mat,
           matriculaKey: normalizeMatricula(mat),
           filial: (iFilial>-1 ? row[iFilial] : '').toString().trim(),
+          inicio: parseComplementarDate(row[idx('INÍCIO DO AFASTAMENTO','INICIO DO AFASTAMENTO')]),
           status: status || 'AFASTADO'
         });
       }
@@ -2756,11 +2855,7 @@ function tempoRelativo(data) {
   }
 
   async function fetchResultadoConferencia(){
-    const res = await fetch(RESULTADO_CONFERENCIA_PATH + '?_=' + Date.now());
-    if(!res.ok) throw new Error('Arquivo resultado_conferencia.xlsx não encontrado em ' + RESULTADO_CONFERENCIA_PATH);
-    const buf = await res.arrayBuffer();
-    const wb = XLSX.read(buf, {type:'array'});
-    return parseResultadoConferenciaWorkbook(wb);
+    return parseResultadoConferenciaWorkbook(await loadActiveReport());
   }
 
   function attachAfastamentosFerias(condutorRows, complemento){
@@ -2776,20 +2871,12 @@ function tempoRelativo(data) {
       const mat = normalizeMatricula(r.matricula);
       const list = records || [];
 
-      // O nome completo é a identificação mais específica neste arquivo.
-      const byName = list.filter(x => nome && nameKey(x.nome) === nome);
-      if(byName.length){
-        if(!filial) return byName[0];
-        return byName.find(x => !x.filial || branchKey(x.filial) === filial) || byName[0];
-      }
-
-      // Fallback seguro: só aceita matrícula se a filial também corresponder.
-      if(mat && filial){
-        return list.find(x =>
-          normalizeMatricula(x.matricula) === mat &&
-          branchKey(x.filial) === filial
-        ) || null;
-      }
+      if(!filial)return null;
+      const local=list.filter(x=>branchKey(x.filial)===filial);
+      const sameName=local.filter(x=>nome&&nameKey(x.nome)===nome);
+      const sameMat=local.filter(x=>mat&&x.matriculaKey===mat);
+      if(sameName.length===1)return sameName[0];
+      if(sameMat.length===1 && (!sameName.length || sameName.includes(sameMat[0])))return sameMat[0];
       return null;
     }
 
@@ -2823,7 +2910,7 @@ function tempoRelativo(data) {
   function situacaoIconsHtml(r){
     const parts = [];
     if(r.afastado){
-      const fim = r.afastadoInfo && r.afastadoInfo.fim ? ` até ${fmtDate(r.afastadoInfo.fim)}` : '';
+      const fim = r.afastadoInfo?.inicio ? ` desde ${fmtDate(r.afastadoInfo.inicio)}` : '';
       parts.push(`<span class="person-status-icon afastado-icon" data-tooltip="Afastado${fim}" aria-label="Motorista afastado${fim}">⏸</span>`);
     }
     if(r.emFerias && r.ferias){
@@ -3393,7 +3480,7 @@ els.confSub.textContent = `Arquivo atualizado ${textoRelativo}`;
         // relatório, sem depender do antigo campo de observações.
         function situacaoOperacionalRelatorio(r){
           if(r.afastado){
-            const status = r.afastadoInfo && r.afastadoInfo.status ? ` · ${r.afastadoInfo.status}` : '';
+            const status = r.afastadoInfo?.inicio ? ` desde ${fmtDate(r.afastadoInfo.inicio)}` : '';
             return {texto:'Afastado' + status, tipo:'AFASTADO'};
           }
           if(r.emFerias && r.ferias){
@@ -3776,7 +3863,7 @@ els.confSub.textContent = `Arquivo atualizado ${textoRelativo}`;
     document.getElementById('mdSub').textContent = r.filial || '—';
     const opStatus = document.getElementById('mdSituacaoOperacional');
     if(r.afastado){
-      const detalhe = r.afastadoInfo && r.afastadoInfo.status ? ` · ${r.afastadoInfo.status}` : '';
+      const detalhe = r.afastadoInfo?.inicio ? ` desde ${fmtDate(r.afastadoInfo.inicio)}` : '';
       opStatus.className = 'operational-status afastado';
       opStatus.innerHTML = `<span class="operational-status-badge">⏸</span><span>Motorista afastado${detalhe}</span>`;
       opStatus.classList.remove('hidden');
