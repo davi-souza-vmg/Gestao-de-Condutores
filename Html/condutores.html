@@ -496,7 +496,6 @@
     display:none;overflow:hidden;flex-direction:column;
   }
   .action-panel.open{display:flex}
-  .action-session-back{order:9999;margin-top:18px!important;margin-bottom:0!important;padding-top:12px;border-top:1px solid var(--line)}
   .action-head{
     padding:18px 18px 16px;
     background:linear-gradient(135deg,var(--navy-950),var(--navy-900));
@@ -652,7 +651,45 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
 .ar-list dl{display:grid;grid-template-columns:42% 1fr;gap:4px 8px;margin:8px 0 0;font-size:12px}
 .ar-list dd{margin:0;font-weight:600}
 </style>
-</head>
+<style>
+.action-panel{height:min(700px,calc(100dvh - 118px));width:min(468px,calc(100vw - 32px))}
+.action-head,.action-foot,.action-nav{flex:none}
+.action-head small{color:#d0deef;font-size:12px}
+.action-close{width:38px;height:38px}
+.action-body{min-height:0;overscroll-behavior:contain;scrollbar-width:thin;overflow-anchor:none}
+.action-body>*{flex-shrink:0}
+.action-grid{grid-template-columns:minmax(0,1fr)}
+.action-card{grid-template-columns:42px minmax(0,1fr) 16px;padding:14px}
+.action-card strong{font-size:14px}
+.action-card span{font-size:12px;line-height:1.45}
+.action-nav{display:flex;align-items:center;justify-content:space-between;padding:3px 12px;background:white;border-bottom:1px solid var(--line)}
+.action-nav[hidden],.action-nav button[hidden],.action-panel:has(.action-nav:not([hidden])) .action-intro{display:none}
+.action-nav button,#exportBack{border:0;background:transparent;color:#174b82;font-family:inherit;font-size:13px;font-weight:650;cursor:pointer;padding:9px;min-height:40px;border-radius:8px}
+.action-nav button:hover,#exportBack:hover{background:#ebf2fc}
+.action-panel :focus-visible,#exportBack:focus-visible{outline:3px solid #5196dc;outline-offset:1px}
+.action-roster-list{max-height:none;overflow:visible}
+.action-panel .action-msg.system{max-width:100%;overflow-wrap:anywhere}
+.active-report select,.active-report input{font-size:16px;min-height:42px}
+.ar-tabs button{min-height:40px}
+.ar-tabs button:last-child:nth-child(odd){grid-column:1/-1}
+.ar-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:7px}
+.ar-pair>div{background:#f3f6fa;border-radius:7px;padding:7px;min-width:0}
+.ar-pair strong{font-size:12px;line-height:1.4}
+.ar-list summary{cursor:pointer;list-style:none;position:relative;padding-right:20px}
+.ar-list summary::-webkit-details-marker{display:none}
+.ar-list summary:after{content:'⌄';position:absolute;right:0;top:0;font-size:20px;color:#325686}
+.ar-list details[open]>summary:after{transform:rotate(180deg)}
+.ar-list dl{border-top:1px solid var(--line);padding-top:10px;line-height:1.5}
+.ar-list dd{min-width:0}
+#exportBack{padding:0 6px;min-height:38px;color:white;background:#ffffff18}#exportBack:hover{background:#ffffff33}
+@media(max-width:560px),(max-height:510px){
+.action-panel.open{inset:0;width:100%;height:100dvh;border:0;border-radius:0;z-index:90;padding-bottom:env(safe-area-inset-bottom)}
+body:has(.action-panel.open){overflow:hidden}
+.action-head{padding:10px 14px}
+.action-body{padding:12px}
+.action-input{font-size:16px}
+}
+</style></head>
 <body>
 
 <header class="road">
@@ -895,7 +932,7 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
     <div class="modal-head">
       <div>
         <h2 id="exportTitle">Exportar relatório de condutores</h2>
-        <p>Gera um PDF pronto pra imprimir ou enviar</p>
+        <button type="button" id="exportBack" hidden>← Voltar às ações rápidas</button>
       </div>
       <button class="modal-close" id="exportModalClose">✕</button>
     </div>
@@ -991,6 +1028,10 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
     <button type="button" class="action-close" id="actionClose" aria-label="Fechar">×</button>
   </header>
 
+  <nav class="action-nav" id="actionNav" hidden aria-label="Navegação da tarefa">
+    <button type="button" id="actionBack">← Voltar às ações rápidas</button>
+    <button type="button" id="actionTop" hidden>↑ Topo</button>
+  </nav>
   <div class="action-body" id="actionBody">
     <div class="action-intro">O que você precisa fazer hoje?</div>
 
@@ -1055,13 +1096,15 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
   function petUser(text){ actionAppend('user',text); }
 
   function clearActionConversation(){
-    els.actionBody.querySelectorAll(':scope > .action-msg,:scope > .action-choice-row,:scope > .pet-selection,:scope > .validity-branch-actions,:scope > .validity-branch-switch').forEach(node=>node.remove());
+    els.actionBody.querySelectorAll(':scope > .conf-loading,:scope > .action-msg,:scope > .action-choice-row,:scope > .pet-selection,:scope > .validity-branch-actions,:scope > .validity-branch-switch').forEach(node=>node.remove());
   }
   function returnToActionMenu(){
     if(petFlow && petFlow.step==='saving') return;
     petFlow=null; validityFlow=null;
     clearActionConversation();
-    els.actionBody.querySelectorAll(':scope > .action-session-back,:scope > .action-roster').forEach(node=>node.remove());
+    els.actionBody.querySelector('.action-roster')?.remove();
+    actionNav.hidden=true;actionBack.disabled=false;
+    els.actionPanel.querySelector('.action-head small').textContent='Escolha uma tarefa para executar';
     els.actionGrid.style.display='grid';
     els.actionFoot.style.display='none';
     els.actionInput.value='';
@@ -1069,12 +1112,12 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
     els.actionSend.disabled=false;
     els.actionBody.scrollTop=0;
   }
-  function addActionSessionBack(){
-    els.actionBody.querySelectorAll(':scope > .action-session-back').forEach(node=>node.remove());
-    const row=document.createElement('div'); row.className='action-session-back';
-    row.style.cssText='display:flex;justify-content:flex-start;margin:0 0 10px;';
-    const btn=document.createElement('button'); btn.type='button'; btn.className='action-roster-back'; btn.textContent='← Voltar às ações rápidas';
-    btn.addEventListener('click',returnToActionMenu); row.appendChild(btn); els.actionBody.appendChild(row);
+  function addActionSessionBack(title){
+    actionNav.hidden=false;
+    actionTop.hidden=true;
+    els.actionBody.scrollTop=0;
+    els.actionPanel.querySelector('.action-head small').textContent=title||'Atualizar validade';
+    actionBack.focus({preventScroll:true});
   }
   function quickChoiceMessage(text, options){
     const wrap=document.createElement('div');
@@ -1128,17 +1171,7 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
       {label:'Sete Lagoas',icon:'SL',onClick:()=>validityChooseBranch('SETE LAGOAS')}
     ]);});
     const exit=document.createElement('button'); exit.type='button'; exit.className='validity-branch-switch'; exit.textContent='Sair';
-    exit.addEventListener('click',()=>{
-      validityFlow=null; petFlow=null;
-      clearActionConversation();
-      els.actionBody.querySelectorAll('.validity-branch-actions,.validity-branch-switch,.action-quick-options').forEach(node=>node.remove());
-      els.actionFoot.style.display='none';
-      els.actionInput.value='';
-      els.actionInput.placeholder='Digite a resposta…';
-      els.actionSend.disabled=false;
-      els.actionGrid.style.display='grid';
-      els.actionBody.scrollTop=0;
-    });
+    exit.addEventListener('click',returnToActionMenu);
     const actions=document.createElement('div'); actions.className='validity-branch-actions'; actions.append(chip,exit);
     els.actionBody.appendChild(actions);
   }
@@ -1157,11 +1190,12 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
     const rows = rawRows.filter(r => type==='afastados' ? !!r.afastado : !!r.emFerias);
     els.actionGrid.style.display='none';
     els.actionFoot.style.display='none';
+    addActionSessionBack(type==='afastados'?'Afastados':'Férias');
     const old=els.actionBody.querySelector('.action-roster');
     if(old) old.remove();
     const box=document.createElement('div');
     box.className='action-roster';
-    box.innerHTML=`<div class="action-roster-head"><div><strong>${title}</strong><span>${rows.length} condutor${rows.length===1?'':'es'}</span></div><button type="button" class="action-roster-back">← Voltar</button></div><div class="action-roster-list"></div>`;
+    box.innerHTML=`<div class="action-roster-head"><div><strong>${title}</strong><span>${rows.length} condutor${rows.length===1?'':'es'}</span></div></div><div class="action-roster-list"></div>`;
     const list=box.querySelector('.action-roster-list');
     if(!rows.length){
       list.innerHTML='<div class="action-roster-empty">Nenhum condutor encontrado.</div>';
@@ -1174,11 +1208,8 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
         return `<div class="action-roster-item"><div class="action-roster-avatar">${escapeHtml((r.motorista||'?').trim().charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(r.motorista||'—')}</strong><span>${escapeHtml(r.filial||'')} · ${escapeHtml(detalhe)}</span></div></div>`;
       }).join('');
     }
-    box.querySelector('.action-roster-back').onclick=()=>{
-      box.remove(); els.actionGrid.style.display='grid';
-    };
     els.actionBody.appendChild(box);
-    els.actionBody.scrollTop=els.actionBody.scrollHeight;
+    els.actionBody.scrollTop=0;
   }
 
   function petAsk(){
@@ -1208,7 +1239,7 @@ tr.certidao-consta td{background:rgba(220,38,38,.075)!important}
     clearActionConversation();
     petFlow={step:'date',date:'',number:'',drivers:[]};
     validityFlow=null;
-    addActionSessionBack();
+    addActionSessionBack('Informar peticionados');
     els.actionInput.placeholder='Digite a resposta…';
     els.actionGrid.style.display='none';
     els.actionFoot.style.display='flex';
@@ -1430,7 +1461,7 @@ Motoristas: ${validityFlow.count}
 
   async function finalizeValidityUpdate(){
     if(!validityFlow||validityFlow.step!=='confirm') return;
-    const buttons=[...els.actionBody.querySelectorAll('.action-choice')];buttons.forEach(b=>b.disabled=true);
+    const buttons=[actionBack,...els.actionBody.querySelectorAll('.action-choice')];buttons.forEach(b=>b.disabled=true);
     const wait=document.createElement('div');wait.className='action-msg system';wait.textContent='Validando CPFs e atualizando a planilha…';els.actionBody.appendChild(wait);
     try{
       const res=await fetch(PETICIONAMENTO_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
@@ -1453,7 +1484,7 @@ Motoristas: ${validityFlow.count}
 
     const flow=petFlow;
     flow.step='saving';
-    const buttons=[...els.actionBody.querySelectorAll('.action-choice,.action-session-back button')];
+    const buttons=[actionBack,...els.actionBody.querySelectorAll('.action-choice')];
     buttons.forEach(b=>b.disabled=true);
 
     const wait=document.createElement('div');
@@ -1491,7 +1522,11 @@ Motoristas: ${validityFlow.count}
   }
 
   function resetActionPanelSoon(){
+    const previous=els.actionBody.lastElementChild;
     setTimeout(()=>{
+      if(!previous?.isConnected||petFlow||validityFlow)return;
+      actionBack.disabled=false;actionNav.hidden=true;
+      els.actionPanel.querySelector('.action-head small').textContent='Escolha uma tarefa para executar';
       els.actionFoot.style.display='none';
       els.actionInput.placeholder='Digite a resposta…';
       els.actionGrid.style.display='grid';
@@ -1621,6 +1656,18 @@ function tempoRelativo(data) {
   }
 
 
+  const actionNav=document.getElementById('actionNav'), actionBack=document.getElementById('actionBack');
+  const actionTop=document.getElementById('actionTop'),exportBack=document.getElementById('exportBack');
+  let lastAction=null;
+  els.actionGrid.addEventListener('click',e=>{lastAction=e.target.closest('button')},true);
+  actionBack.onclick=()=>{returnToActionMenu();if(actionNav.hidden)lastAction?.focus({preventScroll:true})};
+  els.actionBody.addEventListener('scroll',()=>{actionTop.hidden=els.actionBody.scrollTop<120});
+  actionTop.onclick=()=>{els.actionBody.scrollTop=0;actionBack.focus()};
+  exportBack.onclick=()=>{closeExportModal();els.actionPanel.classList.add('open');lastAction?.focus()};
+  els.actionFab.setAttribute('aria-controls','actionPanel');
+  const syncFab=()=>els.actionFab.setAttribute('aria-expanded',String(els.actionPanel.classList.contains('open')));
+  new MutationObserver(syncFab).observe(els.actionPanel,{attributes:true,attributeFilter:['class']});
+  syncFab();
   els.actionFab.addEventListener('click',()=>{
     els.actionPanel.classList.toggle('open');
     if(els.actionPanel.classList.contains('open') && petFlow) els.actionInput.focus();
@@ -1640,7 +1687,7 @@ function tempoRelativo(data) {
     }
     if(typeof XLSX==='undefined'){actionAppend('system','Leitor de planilhas indisponível. Recarregue o site.');return;}
     const loadingCard=document.createElement('div'); loadingCard.className='conf-loading';
-    loadingCard.innerHTML='<div class="conf-loading-orbit" aria-hidden="true"></div><div><div class="conf-loading-title">Conferência Ativos em andamento<span class="conf-loading-dots"></span></div><div class="conf-loading-sub">Estamos comparando os cadastros para encontrar apenas o que precisa da sua atenção.</div></div>'; 
+    loadingCard.innerHTML='<div class="conf-loading-orbit" aria-hidden="true"></div><div><div class="conf-loading-title">Conferência DER em andamento<span class="conf-loading-dots"></span></div><div class="conf-loading-sub">Estamos comparando os cadastros para encontrar apenas o que precisa da sua atenção.</div></div>'; 
     els.actionBody.appendChild(loadingCard); els.actionBody.scrollTop=els.actionBody.scrollHeight;
     const loadingStarted=Date.now();
     let githubUpdatedAt='';
@@ -1725,6 +1772,7 @@ function tempoRelativo(data) {
       }
       // Mantém a animação por um breve período para sinalizar claramente o processamento.
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,1400-(Date.now()-loadingStarted))));
+      if(!loadingCard.isConnected)return;
       loadingCard.remove();
       if(githubUpdatedAt) actionAppend('system','📅 Relatório atualizado em '+githubUpdatedAt+'.');
       // Registros que existem apenas no sistema não são exibidos: o relatório oficial pode omitir motoristas desligados.
@@ -1790,9 +1838,9 @@ function tempoRelativo(data) {
       });
       summary.appendChild(list);
       if(drivers.length>max){const more=document.createElement('div');more.style.marginTop='8px';more.textContent=`Exibindo os primeiros ${max} de ${drivers.length} motoristas.`;summary.appendChild(more);}
-      els.actionBody.appendChild(summary);els.actionBody.scrollTop=els.actionBody.scrollHeight;
+      els.actionBody.appendChild(summary);els.actionBody.scrollTop=0;
       
-    }catch(err){if(loadingCard&&loadingCard.isConnected)loadingCard.remove();console.error('Conferência oficial:',err);actionAppend('system','Não foi possível concluir a conferência: '+(err.message||'erro inesperado')+' Confira se o arquivo relCondutores.xlsx está público no GitHub e tente novamente.');}
+    }catch(err){if(!loadingCard.isConnected)return;loadingCard.remove();console.error('Conferência oficial:',err);actionAppend('system','Não foi possível concluir a conferência: '+(err.message||'erro inesperado')+' Confira se o arquivo relCondutores.xlsx está público no GitHub e tente novamente.');}
   }
   async function loadActiveReport(){
     const response=await fetch(RESULTADO_CONFERENCIA_PATH+'&v='+Date.now(),{cache:'no-store',credentials:'omit'});
@@ -1857,13 +1905,46 @@ function tempoRelativo(data) {
       rows.forEach(r=>{
         const warning=r['Classificação'];
         const card=el(list,'article',null,warning==='Erro de formatação'?'ar-format':warning?'ar-review':'');
-        el(card,'small',branch(r));
         const name=r.Nome||r['Nome na planilha']||r['Nome no PDF'];
-        el(card,'strong',name);
-        if(warning)el(card,'b',warning+' · '+r['Campos divergentes']);
-        const fields=el(card,'dl');
+        if(warning){
+          const reason=r['Campos divergentes']||warning;
+          el(card,'small',branch(r));
+          el(card,'strong',name);
+          el(card,'b',reason);
+          const compare=(field,left,right)=>{
+            const pair=el(card,'div',null,'ar-pair');
+            for(const [source,value] of [['Planilha',left],['PDF',right]]){
+              const cell=el(pair,'div');
+              el(cell,'small',source);
+              if(field==='Nome'&&left&&right){
+                appendNameDiff(el(cell,'strong'),right,left,source==='PDF'?'official':'system',true);
+              }else el(cell,'strong',value||'Não informado');
+            }
+          };
+          if(reason.includes('Matrícula repetida')){
+            el(card,'div','Matrícula '+(r['Matrícula na planilha']||r['Matrícula no PDF']));
+            return;
+          }
+          if(reason.includes('Nome')){card.querySelector('strong').remove();compare('Nome',r['Nome na planilha'],r['Nome no PDF'])}
+          if(reason.includes('Matrícula como data')){
+            const date=String(r['Célula e data original']||'').split('—').pop().trim();
+            el(card,'div','Data '+date+' → matrícula '+r['Matrícula na planilha']);
+          }
+          if(reason.split(', ').includes('Matrícula'))compare('Matrícula',r['Matrícula na planilha'],r['Matrícula no PDF']);
+          if(reason.includes('Admissão'))compare('Admissão',r['Admissão na planilha'],r['Admissão no PDF']);
+          if(reason.includes('Filial'))compare('Filial',branch(r),r['Filial no PDF']);
+          if(reason.includes('Cadastro duplicado'))el(card,'div','Matrícula '+r['Matrícula na planilha']);
+          return;
+        }
+        const details=el(card,'details');
+        const head=el(details,'summary');
+        el(head,'small',branch(r));
+        el(head,'strong',name);
+        if(r['Início das férias'])el(head,'div',r['Início das férias']+' a '+r['Fim das férias']);
+        if(r['Início do afastamento'])el(head,'div','Desde '+r['Início do afastamento']);
+        const fields=el(details,'dl');
         Object.entries(r).forEach(([k,v])=>{
-          if(!v||['FILIAL','Filial de referência','Classificação','Campos divergentes','Nome'].includes(k))return;
+          if(!v||['Início das férias','Fim das férias','Início do afastamento','FILIAL','Filial de referência','Classificação','Campos divergentes','Nome'].includes(k))return;
           if(k==='Nome no PDF'&&!r['Nome na planilha']&&!warning)return;
           el(fields,'dt',k);el(fields,'dd',v);
         });
@@ -1878,8 +1959,8 @@ function tempoRelativo(data) {
 
   async function beginActiveConference(){
     petFlow=null; validityFlow=null; clearActionConversation();
-    addActionSessionBack(); els.actionGrid.style.display='none'; els.actionFoot.style.display='none';
-    actionAppend('user','Conferência Ativos');
+    addActionSessionBack('Conferência de ativos'); els.actionGrid.style.display='none'; els.actionFoot.style.display='none';
+
     if(typeof XLSX==='undefined'){actionAppend('system','Leitor de planilhas indisponível. Recarregue o site.');return;}
     const loadingCard=document.createElement('div'); loadingCard.className='conf-loading';
     loadingCard.innerHTML='<div class="conf-loading-orbit"></div><div><div class="conf-loading-title">Conferência Ativos em andamento<span class="conf-loading-dots"></span></div><div class="conf-loading-sub">Estamos comparando os cadastros e verificando quais informações precisam da sua atenção.</div></div>';
@@ -1899,7 +1980,7 @@ function tempoRelativo(data) {
       loadingCard.replaceWith(report);
       els.actionBody.scrollTop=0;
       if(!rawRows.length){
-        actionAppend('system','Carregue os dados das filiais para comparar com o cadastro atual.');
+        actionAppend('system','Carregue os dados das filiais para comparar com o cadastro atual.');els.actionBody.scrollTop=0;
         return;
       }
       const matriculaKey=v=>String(v??'').replace(/\D/g,'').replace(/^0+(?=\d)/,'');
@@ -2115,26 +2196,40 @@ function tempoRelativo(data) {
       if(report.isConnected) els.actionBody.appendChild(summary);
     }catch(err){
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,700-(Date.now()-loadingStarted))));
-      if(loadingCard.isConnected) loadingCard.remove();
+      if(!loadingCard.isConnected)return;
+      loadingCard.remove();
       console.error('Conferência Ativos:',err);
       actionAppend('system','Não foi possível ler o relatório. Confira a conexão e o acesso ao Google Sheets.');
     }
   }
 
-  function appendNameDiff(container, officialName, systemName, side){
+  function appendNameDiff(container, officialName, systemName, side, cadastro=false){
     const tokenize = value => String(value||'').match(/[^\s]+/g)||[];
     const a=tokenize(officialName), b=tokenize(systemName), n=a.length, m=b.length;
     const dp=Array.from({length:n+1},()=>Array(m+1).fill(0));
     for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) dp[i][j]=a[i].toLocaleUpperCase('pt-BR')===b[j].toLocaleUpperCase('pt-BR')?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1]);
     const sameA=new Set(), sameB=new Set();let i=0,j=0;
     while(i<n&&j<m){if(a[i].toLocaleUpperCase('pt-BR')===b[j].toLocaleUpperCase('pt-BR')){sameA.add(i++);sameB.add(j++);}else if(dp[i+1][j]>=dp[i][j+1])i++;else j++;}
+    // O PDF é a sequência a. Desconsidere apenas o final cortado pelo limite da coluna.
+    if(cadastro && officialName.trim().length>=23 && n && m){
+      const lastMatch=Math.max(-1,...sameB);
+      if(sameA.has(n-1)){
+        for(let k=lastMatch+1;k<m;k++)sameB.add(k);
+      }else{
+        const first=lastMatch+1;
+        if(first<m && b[first].startsWith(a[n-1])){
+          sameA.add(n-1);
+          for(let k=first;k<m;k++)sameB.add(k);
+        }
+      }
+    }
     const tokens=side==='official'?a:b, same=side==='official'?sameA:sameB;
-    tokens.forEach((token,index)=>{if(index)container.appendChild(document.createTextNode(' '));const span=document.createElement('span');span.textContent=token;if(!same.has(index)){span.style.cssText='padding:1px 3px;border-radius:4px;font-weight:800;color:'+(side==='official'?'#147a45':'#b4232c')+';background:'+(side==='official'?'#dcfce7':'#fee2e2')+';';span.title=side==='official'?'Trecho correto conforme relatório oficial':'Trecho diferente no sistema';}container.appendChild(span);});
+    tokens.forEach((token,index)=>{if(index)container.appendChild(document.createTextNode(' '));const span=document.createElement('span');span.textContent=token;if(!same.has(index)&&cadastro){span.style.cssText='color:#971b32;background:#ffe1e6;border-radius:3px;padding:1px 2px';}else if(!same.has(index)){span.style.cssText='padding:1px 3px;border-radius:4px;font-weight:800;color:'+(side==='official'?'#147a45':'#b4232c')+';background:'+(side==='official'?'#dcfce7':'#fee2e2')+';';span.title=side==='official'?'Trecho correto conforme relatório oficial':'Trecho diferente no sistema';}container.appendChild(span);});
   }
 
   function beginOfficialConference(){
-    petFlow=null;validityFlow=null;clearActionConversation();addActionSessionBack();els.actionGrid.style.display='none';els.actionFoot.style.display='none';
-    actionAppend('user','Conferência');
+    petFlow=null;validityFlow=null;clearActionConversation();addActionSessionBack('Conferência DER');els.actionGrid.style.display='none';els.actionFoot.style.display='none';
+
     runOfficialConference();
   }
 
@@ -2148,6 +2243,7 @@ function tempoRelativo(data) {
   document.getElementById('actionExport').addEventListener('click',()=>{
     els.actionPanel.classList.remove('open');
     openExportModal();
+    exportBack.hidden=false;
   });
 
   els.actionSend.addEventListener('click',()=>{
@@ -2206,7 +2302,12 @@ function tempoRelativo(data) {
   });
   els.exportPickClear.addEventListener('click', () => { exportPickedCpf.clear(); renderExportPickerList(); });
   els.exportModalGenerate.addEventListener('click', () => generateListPdf());
-  document.addEventListener('keydown', (e) => { if(e.key === 'Escape'){ closeModal(); closeConferenciaModal(); closeExportModal(); } });
+  document.addEventListener('keydown', (e) => { if(e.key === 'Escape'){
+    if(els.actionPanel.classList.contains('open')&&!document.querySelector('.modal-backdrop.open')){
+      if(actionNav.hidden){els.actionClose.click();els.actionFab.focus()}else actionBack.click();
+      return;
+    }
+    closeModal(); closeConferenciaModal(); closeExportModal(); } });
   els.filterFilial.addEventListener('change', () => { currentPage = 1; syncActiveCards(); render(true); });
   els.btnAllFiliais.addEventListener('click', () => {
     els.filterFilial.value = '';
@@ -3188,6 +3289,7 @@ els.confSub.textContent = `Arquivo atualizado ${textoRelativo}`;
     els.exportPickerFilial.focus();
   }
   function closeExportModal(){
+    exportBack.hidden=true;
     els.exportModalBackdrop.classList.remove('open');
   }
   function updateExportModeUI(){
