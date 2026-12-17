@@ -1100,7 +1100,7 @@ body:has(.action-panel.open){overflow:hidden}
   function petUser(text){ actionAppend('user',text); }
 
   function clearActionConversation(){
-    els.actionBody.querySelectorAll(':scope > .conf-loading,:scope > .action-msg,:scope > .action-choice-row,:scope > .pet-selection,:scope > .validity-branch-actions,:scope > .validity-branch-switch').forEach(node=>node.remove());
+    els.actionBody.querySelectorAll(':scope > .active-clear,:scope > .conf-loading,:scope > .action-msg,:scope > .action-choice-row,:scope > .pet-selection,:scope > .validity-branch-actions,:scope > .validity-branch-switch').forEach(node=>node.remove());
   }
   function returnToActionMenu(){
     if(petFlow && petFlow.step==='saving') return;
@@ -1257,7 +1257,7 @@ body:has(.action-panel.open){overflow:hidden}
     const box=document.createElement('div');
     box.className='action-msg system';
     const list=petFlow.drivers.map((d,i)=>`${i+1}. ${d.motorista} — ${d.filial}`).join('\n');
-    box.textContent=`🎯 Quase lá! Confira os dados antes de salvar:\n\n📅 Data: ${petFlow.dateDisplay}\n🔢 Número: ${petFlow.number}\n👥 Motoristas: ${petFlow.drivers.length}\n\n${list}\n\nTudo certo para registrar?`;
+    box.textContent=`🎯 Quase lá! Confira os dados antes de salvar:\n\n📅 Data: ${petFlow.dateDisplay}\n🔢 Número: ${petFlow.number}\n👥 Motoristas: ${petFlow.drivers.length}\n\n${list}\n\nApós marcar ENVIADOS, serão removidas as linhas correspondentes do Controle de Documentação. Confirmar?`;
     els.actionBody.appendChild(box);
 
     const row=document.createElement('div');
@@ -1493,7 +1493,7 @@ Motoristas: ${validityFlow.count}
 
     const wait=document.createElement('div');
     wait.className='action-msg system';
-    wait.textContent='Gravando na planilha…';
+    wait.textContent='Registrando o envio e conferindo a documentação…';
     els.actionBody.appendChild(wait);
 
     try{
@@ -1514,7 +1514,11 @@ Motoristas: ${validityFlow.count}
       }
 
       wait.remove();
-      petBot(`✓ Peticionamento concluído.\n${data.count} motorista(s) atualizado(s).\n\nData: ${petFlow.dateDisplay}\nNº: ${petFlow.number}\n\nPETICIONADO, DATA PETICIONAMENTO, N. PETICIONAMENTO e ENVIADOS foram atualizados.`);
+      const docs=data.docs;
+      const statusDocs=!docs?'Limpeza de documentos não confirmada.':docs.erro||
+        ('Documentação — '+docs.removidos+' linha(s) removida(s) e '+docs.ausentes+' sem pendência.'+
+        (docs.revisar?.length?'\nRevisar manualmente\n'+docs.revisar.join('\n'):''));
+      petBot(`✓ Peticionamento concluído.\n${data.count} motorista(s) atualizado(s).\n\nData: ${petFlow.dateDisplay}\nNº: ${petFlow.number}\n\nPETICIONADO, DATA PETICIONAMENTO, N. PETICIONAMENTO e ENVIADOS foram atualizados.\n\n${statusDocs}`);
       petFlow=null;
       await loadData();
       resetActionPanelSoon();
@@ -1734,7 +1738,7 @@ function tempoRelativo(data) {
       for(let i=headerIndex+1;i<rows.length;i++){
         const r=rows[i]||[], cpf=digits(r[ixCpf]), name=String(r[ixName]||'').trim(), expiry=String(r[ixExpiry]||'').trim(), cnh=ixCnh>=0?String(r[ixCnh]||'').trim():'';
         if(!cpf && !name) continue;
-        official.push({cpf,name,expiry,cnh,row:i+1});
+        if(!ignorarNoDer(cpf,name))official.push({cpf,name,expiry,cnh,row:i+1});
       }
       const sys=rawRows.map(r=>({cpf:digits(r.cpf),name:String(r.motorista||'').trim(),expiry:r.derVal,cnh:String(r.cnhNumero||r.cnh||r.numeroCnh||r.registroCnh||'').trim(),branch:String(r.filial||'').trim()})).filter(r=>r.cpf||r.name);
       const normName=v=>norm(v).replace(/^(SR|SRA|DR|DRA)/,'');
@@ -1934,7 +1938,7 @@ function tempoRelativo(data) {
   }
 
 
-  function reportPanel(root,wb,read,norm,people,state){
+  function reportPanel(root,wb,read,norm,people,state,excluded){
     const sections=[
       ['DIVERGÊNCIAS','Divergências'],['ADMITIDOS','Admitidos'],['DEMITIDOS','Demitidos'],
       ['AFASTADOS','Afastados'],['FERIAS','Férias'],['AVISO_PREVIO','Aviso prévio'],
@@ -1985,7 +1989,7 @@ function tempoRelativo(data) {
     let active=Math.max(0,data.findIndex(t=>t.key===state.tab));
     function draw(){
       const total=totals.find(r=>r[0]===(sel.value||'TOTAL'));
-      stats.textContent=total?people.filter(p=>!sel.value||norm(p.filial)===norm(sel.value)).length+' no Controle  ·  '+total[2]+' nos PDFs':'';
+      stats.textContent=total?people.filter(p=>!sel.value||norm(p.filial)===norm(sel.value)).length+' no Controle'+(excluded.length?'':'  ·  '+total[2]+' nos PDFs'):'';
       const filter=r=>!sel.value||branch(r)===sel.value;
       const alerts=data.find(t=>t.key==='DIVERGÊNCIAS');
       if(alerts){
@@ -1996,7 +2000,7 @@ function tempoRelativo(data) {
         t.button.textContent=t.label+' · '+t.rows.filter(filter).length;
         t.button.setAttribute('aria-pressed',String(i===active));
       });
-      const curr=data[active];
+      const curr=data[active];panel.dataset.tab=curr.key;
       const rows=curr.rows.filter(filter);
       count.textContent=curr.label+' ('+rows.length+')';
       list.replaceChildren();
@@ -2064,14 +2068,25 @@ function tempoRelativo(data) {
     const loadingStarted=Date.now();
     try{
       const wb=await loadActiveReport();
+      if(!wb.Sheets['DIVERGÊNCIAS']||!wb.Sheets['POSSÍVEIS TRANSFERÊNCIAS']||!wb.Sheets['AVISO_PREVIO'])throw Error('Relatório incompleto');
       const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+      let excluded=[];
       const read=(sheet)=> {
         const ws=wb.Sheets[sheet];
-        return ws ? XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}) : [];
+        if(!ws)return [];
+        return XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}).filter(row=>{
+          if(sheet==='RESUMO GERAL')return true;
+          const branch=norm(row.FILIAL||row['Filial de referência']||row['Filial na planilha']||row['Filial no PDF']);
+          const name=norm(row.Nome||row['Nome na planilha']||row['Nome no PDF']);
+          const mat=normalizeMatricula(row['Matrícula']||row['Matrícula na planilha']||row['Matrícula no PDF']);
+          return !excluded.some(p=>norm(p.filial)===branch && (
+            (mat && mat===normalizeMatricula(p.matricula)) ||
+            (name && (norm(p.motorista)===name || (name.length>=18 && norm(p.motorista).startsWith(name))))));
+        });
       };
       const branches=read('RESUMO GERAL').filter(r=>r.Filial&&r.Filial!=='TOTAL'&&/^\d+$/.test(r.PDF)).map(r=>r.Filial);
       if(!branches.length)throw Error('Resumo de filiais ausente');
-      const people=(await Promise.all(branches.map(async branch=>{
+      const allPeople=(await Promise.all(branches.map(async branch=>{
         const tab=SHEET_TABS.find(t=>norm(t)===norm(branch));
         if(!tab)throw Error('Filial desconhecida: '+branch);
         const rows=await fetchTab(tab,true);
@@ -2079,6 +2094,8 @@ function tempoRelativo(data) {
         return rows.map(r=>({...r,filial:branch}));
       }))).flat();
       if(!loadingCard.isConnected)return;
+      excluded=allPeople.filter(p=>p.excluido);
+      const people=allPeople.filter(p=>!p.excluido);
       const alerts=currentAlerts(read('DIVERGÊNCIAS'),people,norm);
       for(const p of people.filter(p=>/00001$/.test(p.motorista))){
         const admission=read('ADMITIDOS').find(a=>norm(a.FILIAL)===norm(p.filial)&&norm(a['Nome no PDF'])===norm(p.motorista.slice(0,-5)));
@@ -2253,7 +2270,18 @@ function tempoRelativo(data) {
         'DEMITIDOS':read('DEMITIDOS').filter(r=>removedDrivers.some(d=>d.name===String(r.Nome).trim()&&d.branch===r.FILIAL&&d.matricula===String(r['Matrícula']).trim())),
         'POSSÍVEIS TRANSFERÊNCIAS':read('POSSÍVEIS TRANSFERÊNCIAS').filter(r=>alerts.some(a=>a['Campos divergentes'].includes('Filial')&&a['Nome no PDF']===r['Nome no PDF']&&a['Filial no PDF']===r['Filial no PDF']))
       };
-      reportPanel(report,wb,key=>current[key]??read(key),norm,people,state);
+      if(!alerts.length && !newDrivers.length && !removedDrivers.length && !identityConflicts.length && !current['POSSÍVEIS TRANSFERÊNCIAS'].length){
+        const success=document.createElement('div');
+        success.style.cssText='padding:16px 14px;border-radius:14px;background:linear-gradient(135deg,#e8f8ef,#f2fbf5);border:1px solid #b8e6ca;text-align:center;margin:4px 0 8px;';
+        success.innerHTML='<div style="font-size:28px;line-height:1.3">🏆</div><strong style="display:block;color:#167344;font-size:15px;margin:4px 0">Movimentações em dia</strong><span style="display:block;color:#397653;font-size:12px;line-height:1.5">Nenhuma admissão ou saída nova precisa ser registrada.</span>';
+        success.className='active-clear';
+        success.dataset.checked=String(Date.now());
+        success.setAttribute('role','status');
+        loadingCard.replaceWith(success);
+        els.actionBody.scrollTop=0;
+        return;
+      }
+      reportPanel(report,wb,key=>current[key]??read(key),norm,people,state,excluded);
       loadingCard.replaceWith(report);
       els.actionBody.scrollTop=0;
       const dateText=v=>{
@@ -2273,12 +2301,7 @@ function tempoRelativo(data) {
       const subtitle=document.createElement('span'); subtitle.textContent='Resultado cruzado com as planilhas das filiais'; subtitle.style.cssText='display:block;font-size:11px;color:var(--muted-color,#64748b);margin-top:3px;';
       heading.append(title,subtitle); head.append(mark,heading); summary.appendChild(head);
       const totalChanges=newDrivers.length+removedDrivers.length;
-      if(totalChanges===0 && identityConflicts.length===0){
-        const success=document.createElement('div');
-        success.style.cssText='padding:16px 14px;border-radius:14px;background:linear-gradient(135deg,#e8f8ef,#f2fbf5);border:1px solid #b8e6ca;text-align:center;margin:4px 0 8px;';
-        success.innerHTML='<div style="font-size:28px;line-height:1.3">🏆</div><strong style="display:block;color:#167344;font-size:15px;margin:4px 0">Movimentações em dia</strong><span style="display:block;color:#397653;font-size:12px;line-height:1.5">Nenhuma admissão ou saída nova precisa ser registrada.</span>';
-        summary.appendChild(success);
-      }else{
+      if(totalChanges>0){
         const counts=document.createElement('div'); counts.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px;';
         [[newDrivers.length,'Novas admissões','#16804a'],[removedDrivers.length,'Saídas para registrar','#b4232c']].filter(([n])=>n>0).forEach(([n,label,color])=>{
           const c=document.createElement('div'); c.style.cssText='padding:12px;border:1px solid var(--border-color,#dbe2ee);border-radius:12px;background:var(--card-bg,#fff);';
@@ -2322,7 +2345,7 @@ function tempoRelativo(data) {
       }
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,1200-(Date.now()-loadingStarted))));
       if(loadingCard.isConnected) loadingCard.remove();
-      if(report.isConnected) els.actionBody.appendChild(summary);
+      if(report.isConnected && (totalChanges || identityConflicts.length)) els.actionBody.appendChild(summary);
     }catch(err){
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,700-(Date.now()-loadingStarted))));
       if(!loadingCard.isConnected)return;
@@ -2341,9 +2364,9 @@ function tempoRelativo(data) {
   document.getElementById('actionConference').addEventListener('click',beginOfficialConference);
   document.getElementById('actionActiveConference').addEventListener('click',beginActiveConference);
   function refreshVisibleReport(){
-    const panel=els.actionBody.querySelector('.active-report');
+    const panel=els.actionBody.querySelector('.active-report,.active-clear');
     if(!panel || document.hidden || !els.actionPanel.classList.contains('open'))return;
-    if(Date.now()-Number(panel.dataset.checked)>10000)panel.querySelector('.action-roster-back').click();
+    if(Date.now()-Number(panel.dataset.checked)>10000)beginActiveConference({branch:panel.querySelector('select')?.value,tab:panel.dataset.tab});
   }
   document.addEventListener('visibilitychange',refreshVisibleReport);
   els.actionFab.addEventListener('click',refreshVisibleReport);
@@ -2351,8 +2374,8 @@ function tempoRelativo(data) {
   document.getElementById('btnRefreshData').addEventListener('click',()=>{
     const btn=document.getElementById('btnRefreshData');
     btn.disabled=true; btn.style.transform='rotate(360deg)';
-    const openReport=els.actionBody.querySelector('.active-report');
-    if(openReport && els.actionPanel.classList.contains('open'))openReport.querySelector('.action-roster-back').click();
+    const openReport=els.actionBody.querySelector('.active-report,.active-clear');
+    if(openReport && els.actionPanel.classList.contains('open'))beginActiveConference({branch:openReport.querySelector('select')?.value,tab:openReport.dataset.tab});
     Promise.resolve(loadData()).finally(()=>{btn.disabled=false;btn.style.transform='';});
   });
   document.getElementById('actionExport').addEventListener('click',()=>{
@@ -2596,6 +2619,17 @@ function tempoRelativo(data) {
     return base;
   }
 
+  function foraDoControle(obs){
+    return /\b(?:DO TAXI|INSTRUTOR(?:A|ES|AS)?)\b/.test(normalizeName(String(obs||'')).replace(/[^A-Z0-9]+/g,' '));
+  }
+  const excluidosPorAba=new Map();
+  function ignorarNoDer(cpf,nome){
+    const id=normalizeCpf(cpf);
+    for(const grupo of excluidosPorAba.values()){
+      if(grupo.some(p=>id&&p.cpf?id===p.cpf:normalizeName(nome)===p.nome))return true;
+    }
+    return false;
+  }
   function parseTabRows(data, tabName){
     const cols = data.table.cols.map(c => (c.label || '').toString().trim().toUpperCase());
     const idx = (name) => cols.findIndex(c => c === name);
@@ -2616,19 +2650,15 @@ function tempoRelativo(data) {
     const iDataPet = idx('DATA PETICIONAMENTO');
     const iNumPet = idxAny('N. PETICIONAMENTO', 'Nº PETICIONAMENTO', 'NUMERO PETICIONAMENTO');
     const iProblemas = idx('PROBLEMAS');
-    const iObs = idx('OBSERVAÇÃO');
+    const iObs = idxAny('OBSERVAÇÃO','OBSERVACAO','OBSERVAÇÕES','OBSERVACOES');
     const iEnviado = idx('ENVIADOS');
 
+    excluidosPorAba.set(tabName,data.table.rows.filter(r=>r.c&&foraDoControle(cellText(r.c[iObs]))).map(r=>({
+      nome:normalizeName(cellText(r.c[iNome])),cpf:normalizeCpf(cellText(r.c[iCpf]))
+    })));
     return data.table.rows
       .map(r => r.c)
-      // Ignore completamente condutores identificados como DO TAXI na OBSERVAÇÃO (coluna P).
-      // O filtro é aplicado na origem para não aparecerem em contagens, cartões ou listagens.
-      .filter(c => {
-        if(!c || !c[iNome] || !cellText(c[iNome])) return false;
-        const observacao = iObs > -1 ? cellText(c[iObs]) : '';
-        const observacaoNormalizada = observacao.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-        return !observacaoNormalizada.includes('DO TAXI');
-      })
+      .filter(c => c && cellText(c[iNome]) && !foraDoControle(cellText(c[iObs])))
       .map(c => {
         const derValDate = parseGvizDate(c[iDerVal]);
         const cnhValDate = parseGvizDate(c[iCnhVal]);
@@ -2846,14 +2876,15 @@ function tempoRelativo(data) {
     const data = JSON.parse(jsonStr);
     if(!data.table || !data.table.rows) throw new Error('Formato inesperado em ' + tabName);
     if(forReport===true){
-      // O relatório usa todas as linhas do Controle, antes dos filtros do painel.
+      // As linhas excluídas servem apenas para suprimir os mesmos registros no relatório.
       const columns=data.table.cols.map(c=>normalizeName(c.label));
+      const obs=columns.findIndex(k=>['OBSERVACAO','OBSERVACOES'].includes(k));
       const name=columns.indexOf('MOTORISTAS'),date=columns.indexOf('ADMISSAO');
       const mat=columns.findIndex(k=>['MAT.','MATRICULA','MAT'].includes(k));
       if(Math.min(name,date,mat)<0)throw Error('Cabeçalhos inválidos em '+tabName);
       return data.table.rows.map(r=>({
         motorista:String(cellText(r.c[name])).trim(),...controlMat(r.c[mat]),
-        admissao:parseGvizDate(r.c[date]),filial:tabName
+        excluido:foraDoControle(cellText(r.c[obs])),admissao:parseGvizDate(r.c[date]),filial:tabName
       })).filter(p=>p.motorista);
     }
     return parseTabRows(data, tabName);
@@ -3224,6 +3255,7 @@ function tempoRelativo(data) {
 
     const divergencias = [];
     relatorioRows.forEach(rel => {
+      if(ignorarNoDer(rel.cpf,rel.nome))return;
       const cpfKey = normalizeCpf(rel.cpf);
       let condutor = cpfKey ? byCpf[cpfKey] : null;
       let matchedByName = false;
